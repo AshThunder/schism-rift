@@ -35,8 +35,8 @@ If public `https://api.devnet.solana.com` rate-limits during video recording or 
   `Split $1 into parallel conditional perps, survive wrong-timeline liquidations for $0 loss, and teleport margin via pm-AMM.`
 - **Primary Track:** `Main Track` (Wedge: *Perpetuals × Prediction Markets Fusion*)
 - **Sponsor Track (1 of up to 3):** `Best use of the pm-AMM by PREDICT — Spark` *(confirm public repo + note live `GV1FM...` integration & why single 300s terminal binary + 0% `YES↔NO` swap fits `pm-AMM`)*
-- **Public GitHub Repo URL:** `https://github.com/<ORG_OR_USER>/schism-rift` *(must be public before `21:00Z`!)*
-- **Live Demo URL (Vercel / GH Pages):** `https://<YOUR-DEPLOY>.vercel.app`
+- **Public GitHub Repo URL:** <https://github.com/AshThunder/schism-rift> *(public on `main`)*
+- **Live Demo URL (GitHub Pages):** <https://ashthunder.github.io/schism-rift/>
 - **Pitch Video URL (≤ 3 min):** *(YouTube unlisted / Loom / X video — target `2:45` using [`DEMO_SCRIPT.md`](./DEMO_SCRIPT.md))*
 - **Technical Walkthrough Video URL (≤ 5 min):** *(target `4:45` using [`DEMO_SCRIPT.md`](./DEMO_SCRIPT.md))*
 - **Pitch Deck:** *Not required* (all math, architecture, and Solscan proofs live in [`README.md`](./README.md)).
@@ -92,8 +92,8 @@ If public `https://api.devnet.solana.com` rate-limits during video recording or 
 - [x] Mobile `390×844` passes with `scrollWidth <= clientWidth` (full `460px` arena height, zero horizontal overflow)
 
 ### 4. Git, Hosting & Videos
-- [ ] Public GitHub repo pushed (`main` branch, clean history; MIT `LICENSE` & `README.md` screenshots + Mermaid diagram ready)
-- [ ] Static SPA deployed to Vercel (`npx vercel --prod` using root `vercel.json`) or GitHub Pages; tested in incognito window
+- [x] Public GitHub repo pushed (`main` branch at <https://github.com/AshThunder/schism-rift>; MIT `LICENSE` & `README.md` screenshots + Mermaid diagram live)
+- [x] Static SPA deployed to GitHub Pages (<https://ashthunder.github.io/schism-rift/> via `.github/workflows/deploy-pages.yml`; root `vercel.json` also ready)
 - [ ] Pitch video recorded (`≤ 3 min`), uploaded & verified viewable in incognito
 - [ ] Technical walkthrough recorded (`≤ 5 min`), uploaded & verified viewable in incognito
 - [ ] Early draft submitted at <https://hackathons.solana.com/hackathons/perps-and-prediction-markets/submit> **at least 2 hours before `2026-12-08T21:00:00Z`** (remember: edits remain open until exact close!)

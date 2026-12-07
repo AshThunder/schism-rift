@@ -1,4 +1,4 @@
-name: Deploy SCHISM: RIFT to GitHub Pages
+name: "Deploy SCHISM: RIFT to GitHub Pages"
 
 on:
   push:
@@ -39,7 +39,7 @@ jobs:
 
       - name: Typecheck and build for GitHub Pages subpath
         env:
-          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_BASE_PATH: /schism-rift/
         run: |
           pnpm --dir app run typecheck
           pnpm --dir app run build
