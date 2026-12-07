@@ -2,7 +2,7 @@
 
 > **Split $1 into two parallel leveraged realities (`1 αUSDC + 1 ωUSDC`), survive liquidations in the wrong timeline for $0 real loss, and teleport margin across a shrinking Gaussian `pm-AMM` Rift before wavefunction collapse.**
 
-**🌐 [Live Demo](https://ashthunder.github.io/schism-rift/)** · **📦 [GitHub Repository](https://github.com/AshThunder/schism-rift)** · **🔍 [Devnet Program (`8Lf2ha...RHVb`)](https://solscan.io/account/8Lf2ha762v4DgYTZHUeLxc9EPqaJRKxfZtT4UWGeRHVb?cluster=devnet)** · **⚡ [Active Judging Epoch `#1`](https://solscan.io/account/9TsvVD3XxuVbQEVUWMzCeDtDCrf16EC2DJLPqbBxdBXp?cluster=devnet)**
+**🌐 [Live Demo (Vercel)](https://schism-rift.vercel.app/)** *(mirror: [GitHub Pages](https://ashthunder.github.io/schism-rift/))* · **📦 [GitHub Repository](https://github.com/AshThunder/schism-rift)** · **🔍 [Devnet Program (`8Lf2ha...RHVb`)](https://solscan.io/account/8Lf2ha762v4DgYTZHUeLxc9EPqaJRKxfZtT4UWGeRHVb?cluster=devnet)** · **⚡ [Active Judging Epoch `#1`](https://solscan.io/account/9TsvVD3XxuVbQEVUWMzCeDtDCrf16EC2DJLPqbBxdBXp?cluster=devnet)**
 
 Built for the **Solana Perps & Prediction Markets Hackathon** (Main Track + PREDICT Spark `pm-AMM` Bounty).
 
