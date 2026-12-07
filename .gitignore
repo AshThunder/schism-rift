@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+**/node_modules/
+.pnp
+.pnp.js
+
+# Build artifacts
+target/
+app/dist/
+dist/
+build/
+.vercel/
+*.tsbuildinfo
+
+# Anchor / Solana local state
+.anchor/
+test-ledger/
+.solana/
+
+# Environment & secrets (NEVER commit private keys)
+.env
+.env.*
+!.env.example
+*.keypair.json
+*-keypair.json
+deployer.json
+id.json
+*.pem
+*.key
+
+# QA / Screenshots / Scratch
+qa-shots/
+playwright-report/
+test-results/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

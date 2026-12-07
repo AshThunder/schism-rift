@@ -1,0 +1,2291 @@
+{
+  "address": "8Lf2ha762v4DgYTZHUeLxc9EPqaJRKxfZtT4UWGeRHVb",
+  "metadata": {
+    "name": "schism",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "SCHISM: RIFT — Conditional Split-Reality Perpetuals on Paradigm's dynamic pm-AMM"
+  },
+  "instructions": [
+    {
+      "name": "claim_payout",
+      "docs": [
+        "Settle surviving-world open position (if active) at `terminal_perp_price` and redeem",
+        "`free_{w*}` 1:1 to real SPL collateral."
+      ],
+      "discriminator": [
+        127,
+        240,
+        132,
+        62,
+        227,
+        198,
+        146,
+        133
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch.authority",
+                "account": "EpochState"
+              },
+              {
+                "kind": "account",
+                "path": "epoch.epoch_id",
+                "account": "EpochState"
+              }
+            ]
+          },
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "vault_token_account",
+          "writable": true
+        },
+        {
+          "name": "owner_token_account",
+          "writable": true
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "close_cond_perp",
+      "docs": [
+        "Close an active conditional perpetual position with steep skew-funding settlement and",
+        "strict ADL cap (`payout <= margin + house_vault`)."
+      ],
+      "discriminator": [
+        138,
+        232,
+        137,
+        180,
+        162,
+        75,
+        97,
+        211
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch.authority",
+                "account": "EpochState"
+              },
+              {
+                "kind": "account",
+                "path": "epoch.epoch_id",
+                "account": "EpochState"
+              }
+            ]
+          },
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "perp_oracle"
+        }
+      ],
+      "args": [
+        {
+          "name": "world",
+          "type": "u8"
+        },
+        {
+          "name": "sim_price_opt",
+          "type": {
+            "option": "u64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "collapse_epoch",
+      "docs": [
+        "Collapse the epoch wavefunction at `t >= end_ts` (or early by authority in sim mode),",
+        "resolving `winning_world` (`ALPHA` vs `OMEGA`) and snapshotting terminal mark prices."
+      ],
+      "discriminator": [
+        128,
+        49,
+        140,
+        197,
+        212,
+        248,
+        134,
+        77
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch.authority",
+                "account": "EpochState"
+              },
+              {
+                "kind": "account",
+                "path": "epoch.epoch_id",
+                "account": "EpochState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "event_oracle_a"
+        },
+        {
+          "name": "event_oracle_b"
+        },
+        {
+          "name": "perp_oracle"
+        }
+      ],
+      "args": [
+        {
+          "name": "sim_event_price_opt",
+          "type": {
+            "option": "i64"
+          }
+        },
+        {
+          "name": "sim_perp_price_opt",
+          "type": {
+            "option": "u64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "init_epoch",
+      "docs": [
+        "Initialize an epoch PDA, PrismVault SPL token account, two isolated perp worlds,",
+        "and a symmetric Paradigm dynamic Gaussian `pm-AMM` Rift pool."
+      ],
+      "discriminator": [
+        78,
+        81,
+        66,
+        76,
+        217,
+        113,
+        189,
+        109
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "collateral_mint"
+        },
+        {
+          "name": "authority_token_account",
+          "writable": true
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "arg",
+                "path": "params.epoch_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_token_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "rent",
+          "address": "SysvarRent111111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "InitEpochParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "liquidate_in_world",
+      "docs": [
+        "Permissionlessly liquidate an underwater position in `world` (`ALPHA` or `OMEGA`),",
+        "leaving the opposite timeline completely untouched and clamping penalty to positive equity."
+      ],
+      "discriminator": [
+        240,
+        18,
+        146,
+        17,
+        163,
+        73,
+        168,
+        8
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch.authority",
+                "account": "EpochState"
+              },
+              {
+                "kind": "account",
+                "path": "epoch.epoch_id",
+                "account": "EpochState"
+              }
+            ]
+          },
+          "relations": [
+            "target_trader"
+          ]
+        },
+        {
+          "name": "target_trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              },
+              {
+                "kind": "account",
+                "path": "target_trader.owner",
+                "account": "TraderAccount"
+              }
+            ]
+          }
+        },
+        {
+          "name": "keeper_trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              },
+              {
+                "kind": "account",
+                "path": "keeper"
+              }
+            ]
+          }
+        },
+        {
+          "name": "perp_oracle"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "world",
+          "type": "u8"
+        },
+        {
+          "name": "sim_price_opt",
+          "type": {
+            "option": "u64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "merge_split",
+      "docs": [
+        "Burn `amount` free `ALPHA` and `amount` free `OMEGA` claims pre-collapse to redeem",
+        "`amount` real SPL collateral 1:1."
+      ],
+      "discriminator": [
+        105,
+        111,
+        203,
+        84,
+        215,
+        239,
+        165,
+        204
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch.authority",
+                "account": "EpochState"
+              },
+              {
+                "kind": "account",
+                "path": "epoch.epoch_id",
+                "account": "EpochState"
+              }
+            ]
+          },
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "vault_token_account",
+          "writable": true
+        },
+        {
+          "name": "owner_token_account",
+          "writable": true
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "mint_split",
+      "docs": [
+        "Deposit `amount` real SPL collateral into `PrismVault` to mint `+amount` free `ALPHA`",
+        "and `+amount` free `OMEGA` claims (exact 1:1 complete set)."
+      ],
+      "discriminator": [
+        73,
+        67,
+        32,
+        42,
+        16,
+        57,
+        235,
+        90
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch.authority",
+                "account": "EpochState"
+              },
+              {
+                "kind": "account",
+                "path": "epoch.epoch_id",
+                "account": "EpochState"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_token_account",
+          "writable": true
+        },
+        {
+          "name": "owner_token_account",
+          "writable": true
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "open_cond_perp",
+      "docs": [
+        "Open an isolated 1x–50x conditional perpetual position inside `world` (`1=ALPHA`, `2=OMEGA`)."
+      ],
+      "discriminator": [
+        94,
+        138,
+        38,
+        39,
+        236,
+        201,
+        149,
+        158
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch.authority",
+                "account": "EpochState"
+              },
+              {
+                "kind": "account",
+                "path": "epoch.epoch_id",
+                "account": "EpochState"
+              }
+            ]
+          },
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "perp_oracle",
+          "docs": [
+            "and Pyth receiver owner whenever reading live Pyth `PriceUpdateV2`."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "world",
+          "type": "u8"
+        },
+        {
+          "name": "side",
+          "type": "i8"
+        },
+        {
+          "name": "margin",
+          "type": "u64"
+        },
+        {
+          "name": "leverage_x",
+          "type": "u16"
+        },
+        {
+          "name": "sim_price_opt",
+          "type": {
+            "option": "u64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "teleport_margin",
+      "docs": [
+        "Teleport **free** margin across the shrinking Paradigm `pm-AMM` Rift from `from_world`",
+        "into the opposite world, optionally topping up an active target perp position atomically."
+      ],
+      "discriminator": [
+        115,
+        83,
+        66,
+        164,
+        33,
+        152,
+        152,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "epoch",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  112,
+                  111,
+                  99,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch.authority",
+                "account": "EpochState"
+              },
+              {
+                "kind": "account",
+                "path": "epoch.epoch_id",
+                "account": "EpochState"
+              }
+            ]
+          },
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  114,
+                  97,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "epoch"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "perp_oracle",
+          "docs": [
+            "updates an active target position on a live epoch."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "from_world",
+          "type": "u8"
+        },
+        {
+          "name": "amount_in",
+          "type": "u64"
+        },
+        {
+          "name": "min_amount_out",
+          "type": "u64"
+        },
+        {
+          "name": "auto_top_up_target_pos",
+          "type": "bool"
+        },
+        {
+          "name": "sim_price_opt",
+          "type": {
+            "option": "u64"
+          }
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "EpochState",
+      "discriminator": [
+        191,
+        63,
+        139,
+        237,
+        144,
+        12,
+        223,
+        210
+      ]
+    },
+    {
+      "name": "TraderAccount",
+      "discriminator": [
+        111,
+        222,
+        42,
+        107,
+        177,
+        76,
+        38,
+        149
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "EpochCollapsed",
+      "discriminator": [
+        32,
+        56,
+        40,
+        90,
+        197,
+        164,
+        34,
+        191
+      ]
+    },
+    {
+      "name": "EpochInitialized",
+      "discriminator": [
+        3,
+        47,
+        134,
+        136,
+        238,
+        233,
+        54,
+        178
+      ]
+    },
+    {
+      "name": "MarginTeleported",
+      "discriminator": [
+        122,
+        77,
+        211,
+        21,
+        54,
+        6,
+        126,
+        66
+      ]
+    },
+    {
+      "name": "PayoutClaimed",
+      "discriminator": [
+        200,
+        39,
+        105,
+        112,
+        116,
+        63,
+        58,
+        149
+      ]
+    },
+    {
+      "name": "PerpClosed",
+      "discriminator": [
+        25,
+        220,
+        209,
+        211,
+        186,
+        187,
+        1,
+        4
+      ]
+    },
+    {
+      "name": "PerpOpened",
+      "discriminator": [
+        37,
+        3,
+        168,
+        210,
+        15,
+        220,
+        178,
+        142
+      ]
+    },
+    {
+      "name": "SplitMerged",
+      "discriminator": [
+        169,
+        33,
+        48,
+        88,
+        146,
+        17,
+        82,
+        251
+      ]
+    },
+    {
+      "name": "SplitMinted",
+      "discriminator": [
+        64,
+        209,
+        199,
+        229,
+        9,
+        157,
+        161,
+        222
+      ]
+    },
+    {
+      "name": "WorldLiquidated",
+      "discriminator": [
+        60,
+        184,
+        51,
+        217,
+        203,
+        91,
+        104,
+        210
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidWorld",
+      "msg": "Invalid world identifier; expected 1 (ALPHA) or 2 (OMEGA)"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidSide",
+      "msg": "Invalid position side; expected 1 (LONG) or -1 (SHORT)"
+    },
+    {
+      "code": 6002,
+      "name": "InvalidEventKind",
+      "msg": "Invalid event kind; expected 0 (BTC > K) or 1 (SOL_PCT > ETH_PCT)"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidLeverage",
+      "msg": "Leverage must be between 1x and 50x"
+    },
+    {
+      "code": 6004,
+      "name": "ZeroAmount",
+      "msg": "Amount must be greater than zero"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidEpochDuration",
+      "msg": "Epoch duration must be >= 300s for live epochs and > 0 for sim epochs"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidFeeConfig",
+      "msg": "Invalid fee configuration (bps out of safe bounds)"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidTauMin",
+      "msg": "Invalid tau_min configuration"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidStrikePrice",
+      "msg": "Invalid strike or initial oracle price"
+    },
+    {
+      "code": 6009,
+      "name": "EpochAlreadyResolved",
+      "msg": "Epoch has already been resolved"
+    },
+    {
+      "code": 6010,
+      "name": "EpochNotResolved",
+      "msg": "Epoch has not been resolved yet"
+    },
+    {
+      "code": 6011,
+      "name": "EpochEnded",
+      "msg": "Epoch has ended; new trades are disabled"
+    },
+    {
+      "code": 6012,
+      "name": "EpochNotEnded",
+      "msg": "Epoch has not reached end_ts yet"
+    },
+    {
+      "code": 6013,
+      "name": "InsufficientFreeCollateral",
+      "msg": "Insufficient free collateral in target world"
+    },
+    {
+      "code": 6014,
+      "name": "PositionAlreadyActive",
+      "msg": "An active position already exists in this world"
+    },
+    {
+      "code": 6015,
+      "name": "PositionNotActive",
+      "msg": "No active position in this world"
+    },
+    {
+      "code": 6016,
+      "name": "MarginBelowEntryFee",
+      "msg": "Margin is too small to cover entry imbalance fee"
+    },
+    {
+      "code": 6017,
+      "name": "MaxNetOiExceeded",
+      "msg": "Position exceeds world max net open interest cap"
+    },
+    {
+      "code": 6018,
+      "name": "NotLiquidatable",
+      "msg": "Position is not eligible for liquidation"
+    },
+    {
+      "code": 6019,
+      "name": "CannotSelfLiquidate",
+      "msg": "Keeper cannot self-liquidate; use close_cond_perp instead"
+    },
+    {
+      "code": 6020,
+      "name": "SlippageExceeded",
+      "msg": "Swap output below min_amount_out slippage bound"
+    },
+    {
+      "code": 6021,
+      "name": "RiftSkewLimitExceeded",
+      "msg": "Swap pushes pm-AMM beyond safe 5.8-sigma tail bound"
+    },
+    {
+      "code": 6022,
+      "name": "RiftInvariantViolation",
+      "msg": "pm-AMM pool invariant check failed"
+    },
+    {
+      "code": 6023,
+      "name": "RiftLiquidityExhausted",
+      "msg": "pm-AMM reserves are exhausted"
+    },
+    {
+      "code": 6024,
+      "name": "AlreadyClaimed",
+      "msg": "Trader payout has already been claimed"
+    },
+    {
+      "code": 6025,
+      "name": "VaultInsolvent",
+      "msg": "Vault balance insufficient for payout"
+    },
+    {
+      "code": 6026,
+      "name": "InvalidOracleAccount",
+      "msg": "Invalid Pyth oracle account key"
+    },
+    {
+      "code": 6027,
+      "name": "InvalidOracleOwner",
+      "msg": "Oracle account is not owned by Pyth Solana Receiver"
+    },
+    {
+      "code": 6028,
+      "name": "InvalidOracleData",
+      "msg": "Oracle account data too short or wrong discriminator"
+    },
+    {
+      "code": 6029,
+      "name": "UnverifiedOraclePrice",
+      "msg": "Pyth price update does not have Full verification level"
+    },
+    {
+      "code": 6030,
+      "name": "NonPositiveOraclePrice",
+      "msg": "Oracle price must be strictly positive"
+    },
+    {
+      "code": 6031,
+      "name": "UnsupportedOracleExponent",
+      "msg": "Oracle exponent out of supported range"
+    },
+    {
+      "code": 6032,
+      "name": "StaleOraclePrice",
+      "msg": "Oracle price is stale"
+    },
+    {
+      "code": 6033,
+      "name": "OracleConfidenceTooWide",
+      "msg": "Oracle confidence interval exceeds allowed threshold"
+    },
+    {
+      "code": 6034,
+      "name": "InvalidSimPrice",
+      "msg": "Simulated mark price is out of safe bounds"
+    },
+    {
+      "code": 6035,
+      "name": "SimPriceOnLiveEpoch",
+      "msg": "Sim price parameter is disallowed on live epochs"
+    },
+    {
+      "code": 6036,
+      "name": "Unauthorized",
+      "msg": "Unauthorized caller for this operation"
+    },
+    {
+      "code": 6037,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow or underflow"
+    }
+  ],
+  "types": [
+    {
+      "name": "EpochCollapsed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "epoch_id",
+            "type": "u64"
+          },
+          {
+            "name": "winning_world",
+            "type": "u8"
+          },
+          {
+            "name": "terminal_event_price",
+            "type": "i64"
+          },
+          {
+            "name": "terminal_perp_price",
+            "type": "i64"
+          },
+          {
+            "name": "strike_price",
+            "type": "i64"
+          },
+          {
+            "name": "collapsed_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EpochInitialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "epoch_id",
+            "type": "u64"
+          },
+          {
+            "name": "collateral_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "event_kind",
+            "type": "u8"
+          },
+          {
+            "name": "strike_price",
+            "type": "i64"
+          },
+          {
+            "name": "start_ts",
+            "type": "i64"
+          },
+          {
+            "name": "end_ts",
+            "type": "i64"
+          },
+          {
+            "name": "is_sim_mode",
+            "type": "bool"
+          },
+          {
+            "name": "initial_house_vault",
+            "type": "u64"
+          },
+          {
+            "name": "initial_pool_reserve",
+            "type": "u64"
+          },
+          {
+            "name": "l0",
+            "type": "u128"
+          },
+          {
+            "name": "l_eff",
+            "type": "u128"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EpochState",
+      "docs": [
+        "Epoch root PDA: `seeds = [b\"epoch\", authority.key().as_ref(), &epoch_id.to_le_bytes()]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "epoch_id",
+            "type": "u64"
+          },
+          {
+            "name": "collateral_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "vault_token_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "event_kind",
+            "docs": [
+              "`0 = BTC > K`, `1 = SOL_PCT > ETH_PCT`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "event_feed_a",
+            "docs": [
+              "Primary event Pyth `PriceUpdateV2` feed (e.g. BTC/USD or SOL/USD)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "event_feed_b",
+            "docs": [
+              "Secondary event Pyth `PriceUpdateV2` feed (ETH/USD for `event_kind == 1`, default otherwise)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "perp_feed",
+            "docs": [
+              "Perpetual underlying Pyth `PriceUpdateV2` feed (e.g. SOL/USD)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "strike_price",
+            "docs": [
+              "Normalized `1e6` strike price (for `event_kind == 0`, BTC USD * 1e6; for `event_kind == 1`, `1_000_000` parity ratio)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "start_event_price_a",
+            "docs": [
+              "Snapshot of event feed A at epoch init (used for `event_kind == 1` exact cross-multiplied % comparison)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "start_event_price_b",
+            "docs": [
+              "Snapshot of event feed B at epoch init (used for `event_kind == 1`)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "start_ts",
+            "type": "i64"
+          },
+          {
+            "name": "end_ts",
+            "type": "i64"
+          },
+          {
+            "name": "is_sim_mode",
+            "docs": [
+              "Immutable after init: `true` enables `TURBO SIM` bounded demo mark prices."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "total_split_supply",
+            "docs": [
+              "Total complete-set collateral ever backing active split tokens (`V == total_split_supply - total_claimed`)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total_claimed",
+            "docs": [
+              "Total real SPL collateral withdrawn via `claim_payout`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "resolved",
+            "type": "bool"
+          },
+          {
+            "name": "winning_world",
+            "docs": [
+              "`0 = pending`, `1 = ALPHA`, `2 = OMEGA`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "terminal_perp_price",
+            "type": "i64"
+          },
+          {
+            "name": "terminal_event_price",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          },
+          {
+            "name": "rift",
+            "docs": [
+              "Embedded Paradigm dynamic Gaussian pm-AMM connecting ALPHA <-> OMEGA."
+            ],
+            "type": {
+              "defined": {
+                "name": "RiftPool"
+              }
+            }
+          },
+          {
+            "name": "world_alpha",
+            "docs": [
+              "Isolated perpetual world conditioned on event TRUE (`ALPHA`)."
+            ],
+            "type": {
+              "defined": {
+                "name": "WorldState"
+              }
+            }
+          },
+          {
+            "name": "world_omega",
+            "docs": [
+              "Isolated perpetual world conditioned on event FALSE (`OMEGA`)."
+            ],
+            "type": {
+              "defined": {
+                "name": "WorldState"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "InitEpochParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch_id",
+            "type": "u64"
+          },
+          {
+            "name": "event_kind",
+            "docs": [
+              "`0 = BTC > K`, `1 = SOL_PCT > ETH_PCT`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "event_feed_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "event_feed_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "perp_feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "strike_price",
+            "docs": [
+              "Normalized `1e6` USD strike (or `1_000_000` parity ratio for `event_kind == 1`)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "start_event_price_a",
+            "docs": [
+              "Initial event feed A price (`1e6`), required `> 0` for `event_kind == 1`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "start_event_price_b",
+            "docs": [
+              "Initial event feed B price (`1e6`), required `> 0` for `event_kind == 1`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "duration_secs",
+            "docs": [
+              "Epoch length in seconds (`>= 300` for live mode, `>= 1` for sim mode)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "is_sim_mode",
+            "docs": [
+              "Immutable demo toggle permitting bounded simulated mark prices for `TURBO SIM`."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "initial_house_vault",
+            "docs": [
+              "Initial collateral backing BOTH ALPHA and OMEGA house vaults (complete sets)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "initial_pool_reserve",
+            "docs": [
+              "Initial symmetric collateral reserve `x0 = y0` seeding the dynamic pm-AMM Rift."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "tau_min",
+            "docs": [
+              "Minimum remaining time floor in seconds (`>= 1`, `<= duration_secs`)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "base_fee_bps",
+            "docs": [
+              "Base Rift swap fee in bps (default `0`, matching PREDICT's 0% YES <-> NO swap)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "late_fee_max_bps",
+            "docs": [
+              "Max anti-stale-oracle surge fee in bps during final 30 seconds before collapse."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "max_net_oi",
+            "docs": [
+              "Hard cap on `|long_oi - short_oi|` per world."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "skew_k_bps",
+            "docs": [
+              "Steep skew-funding rate slope in bps/hr at 100% skew."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "imbalance_fee_bps",
+            "docs": [
+              "Dynamic entry fee in bps of worsening notional credited to `house_vault`."
+            ],
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarginTeleported",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "from_world",
+            "type": "u8"
+          },
+          {
+            "name": "to_world",
+            "type": "u8"
+          },
+          {
+            "name": "amount_in",
+            "type": "u64"
+          },
+          {
+            "name": "fee_in",
+            "type": "u64"
+          },
+          {
+            "name": "fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "amount_out",
+            "type": "u64"
+          },
+          {
+            "name": "auto_topped_up",
+            "type": "bool"
+          },
+          {
+            "name": "new_target_margin",
+            "type": "u64"
+          },
+          {
+            "name": "new_target_liq_price",
+            "type": "u64"
+          },
+          {
+            "name": "spot_p_alpha_1e9",
+            "type": "i128"
+          },
+          {
+            "name": "l_eff_after",
+            "type": "u128"
+          },
+          {
+            "name": "reserve_alpha_after",
+            "type": "u128"
+          },
+          {
+            "name": "reserve_omega_after",
+            "type": "u128"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PayoutClaimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "winning_world",
+            "type": "u8"
+          },
+          {
+            "name": "settled_pos_payout",
+            "type": "u64"
+          },
+          {
+            "name": "adl_haircut",
+            "type": "u64"
+          },
+          {
+            "name": "total_payout",
+            "type": "u64"
+          },
+          {
+            "name": "total_claimed_epoch",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PerpClosed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "world",
+            "type": "u8"
+          },
+          {
+            "name": "side",
+            "type": "i8"
+          },
+          {
+            "name": "exit_price",
+            "type": "u64"
+          },
+          {
+            "name": "raw_pnl",
+            "type": "i128"
+          },
+          {
+            "name": "funding_pnl",
+            "type": "i128"
+          },
+          {
+            "name": "payout",
+            "type": "u64"
+          },
+          {
+            "name": "adl_haircut",
+            "type": "u64"
+          },
+          {
+            "name": "house_vault_after",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PerpOpened",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "world",
+            "type": "u8"
+          },
+          {
+            "name": "side",
+            "type": "i8"
+          },
+          {
+            "name": "gross_margin",
+            "type": "u64"
+          },
+          {
+            "name": "net_margin",
+            "type": "u64"
+          },
+          {
+            "name": "entry_fee",
+            "type": "u64"
+          },
+          {
+            "name": "size_notional",
+            "type": "u128"
+          },
+          {
+            "name": "leverage_bps",
+            "type": "u32"
+          },
+          {
+            "name": "entry_price",
+            "type": "u64"
+          },
+          {
+            "name": "liq_price",
+            "type": "u64"
+          },
+          {
+            "name": "long_oi",
+            "type": "u128"
+          },
+          {
+            "name": "short_oi",
+            "type": "u128"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PerpPosition",
+      "docs": [
+        "Isolated leveraged perpetual position inside one conditional world."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "side",
+            "docs": [
+              "`1 = LONG`, `-1 = SHORT`, `0 = none`."
+            ],
+            "type": "i8"
+          },
+          {
+            "name": "margin",
+            "type": "u64"
+          },
+          {
+            "name": "size_notional",
+            "type": "u128"
+          },
+          {
+            "name": "leverage_bps",
+            "docs": [
+              "Initial leverage scaled by `10_000` (e.g. `25x` = `250_000`, `1x..50x`)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "entry_price",
+            "docs": [
+              "Entry mark price normalized to `1e6` USD."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "entry_funding",
+            "docs": [
+              "Snapshot of world's cumulative funding index (`1e12` scale) at entry."
+            ],
+            "type": "i128"
+          },
+          {
+            "name": "liq_price",
+            "docs": [
+              "Cached indicative liquidation price normalized to `1e6` USD."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "liquidated",
+            "docs": [
+              "True if position was liquidated in this world."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "rescued_margin",
+            "docs": [
+              "Cumulative margin teleported into this position via `teleport_margin(..., auto_top_up=true)`."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RiftPool",
+      "docs": [
+        "Embedded Paradigm dynamic pm-AMM state.",
+        "Invariant: `(y - x) * Phi((y - x) / L_eff) + L_eff * phi((y - x) / L_eff) - y <= 0`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "reserve_alpha",
+            "docs": [
+              "Active ALPHA (`x`) reserve on curve."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "reserve_omega",
+            "docs": [
+              "Active OMEGA (`y`) reserve on curve."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "escrow_alpha",
+            "docs": [
+              "Retired ALPHA reserve + collected ALPHA fees (never traded on curve; preserves exact backing)."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "escrow_omega",
+            "docs": [
+              "Retired OMEGA reserve + collected OMEGA fees (never traded on curve; preserves exact backing)."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "l0",
+            "docs": [
+              "Base liquidity parameter `L_0` such that `L_eff(t) ~= L_0 * sqrt(max(T - t, tau_min))`."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "l_eff",
+            "docs": [
+              "Current effective liquidity `L_eff`, dynamically shrunk by exact `alpha = sqrt(rem2 / rem1)` on interaction."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "tau_min",
+            "docs": [
+              "Minimum remaining time floor in seconds (`>= 1`) preventing `L_eff -> 0` singularity at collapse."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "last_accrual_ts",
+            "docs": [
+              "Timestamp of last dynamic shrink accrual."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "total_rift_volume",
+            "docs": [
+              "Cumulative gross swap input volume across the Rift."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "base_fee_bps",
+            "docs": [
+              "Base swap fee in bps (default `0`, matching PREDICT's 0% YES <-> NO swap)."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "late_fee_max_bps",
+            "docs": [
+              "Maximum dynamic anti-stale-oracle surge fee in bps applied linearly during final 30s."
+            ],
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SplitMerged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "total_split_supply",
+            "type": "u64"
+          },
+          {
+            "name": "free_alpha",
+            "type": "u64"
+          },
+          {
+            "name": "free_omega",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SplitMinted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "total_split_supply",
+            "type": "u64"
+          },
+          {
+            "name": "free_alpha",
+            "type": "u64"
+          },
+          {
+            "name": "free_omega",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TraderAccount",
+      "docs": [
+        "Per-user, per-epoch account PDA: `seeds = [b\"trader\", epoch.key().as_ref(), owner.key().as_ref()]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "free_alpha",
+            "type": "u64"
+          },
+          {
+            "name": "free_omega",
+            "type": "u64"
+          },
+          {
+            "name": "claimed",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "pos_alpha",
+            "type": {
+              "defined": {
+                "name": "PerpPosition"
+              }
+            }
+          },
+          {
+            "name": "pos_omega",
+            "type": {
+              "defined": {
+                "name": "PerpPosition"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "WorldLiquidated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "epoch",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "keeper",
+            "type": "pubkey"
+          },
+          {
+            "name": "world",
+            "type": "u8"
+          },
+          {
+            "name": "mark_price",
+            "type": "u64"
+          },
+          {
+            "name": "equity_at_liq",
+            "type": "i128"
+          },
+          {
+            "name": "margin_seized",
+            "type": "u64"
+          },
+          {
+            "name": "penalty_clamped",
+            "type": "u64"
+          },
+          {
+            "name": "keeper_fee",
+            "type": "u64"
+          },
+          {
+            "name": "to_house",
+            "type": "u64"
+          },
+          {
+            "name": "total_liquidations",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WorldState",
+      "docs": [
+        "Isolated perpetual market world (either ALPHA or OMEGA)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "house_vault",
+            "docs": [
+              "Conditional collateral backing trader PnL in this world (ADL-capped, never underflows)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "long_oi",
+            "docs": [
+              "Total active long notional in this world."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "short_oi",
+            "docs": [
+              "Total active short notional in this world."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "max_net_oi",
+            "docs": [
+              "Hard cap on `|long_oi - short_oi|` preventing unbounded directional correlation drain."
+            ],
+            "type": "u128"
+          },
+          {
+            "name": "cum_funding_long",
+            "docs": [
+              "Cumulative funding index for longs (`1e12` scale; positive means longs pay)."
+            ],
+            "type": "i128"
+          },
+          {
+            "name": "cum_funding_short",
+            "docs": [
+              "Cumulative funding index for shorts (`1e12` scale; positive means shorts pay)."
+            ],
+            "type": "i128"
+          },
+          {
+            "name": "last_funding_ts",
+            "docs": [
+              "Timestamp of last skew-funding accrual."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "skew_k_bps",
+            "docs": [
+              "Steep skew-funding rate slope in bps per hour at 100% one-sided skew."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "imbalance_fee_bps",
+            "docs": [
+              "Dynamic entry fee in bps of notional charged ONLY when a trade worsens `|long_oi - short_oi|`."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "total_liquidations",
+            "docs": [
+              "Cumulative liquidations executed in this world."
+            ],
+            "type": "u32"
+          }
+        ]
+      }
+    }
+  ]
+}

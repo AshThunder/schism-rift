@@ -1,0 +1,240 @@
+{
+  "ok": true,
+  "cluster": "devnet",
+  "rpcUrl": "https://api.devnet.solana.com",
+  "seededAt": "2026-12-07T19:56:37.000Z",
+  "authority": "DdsKcZAogP71HSunzfd1n5WJQi9pdDPEWkGUHBR9ENaC",
+  "programId": "8Lf2ha762v4DgYTZHUeLxc9EPqaJRKxfZtT4UWGeRHVb",
+  "programData": "7DF3kc4kqCarMQnNR3xHdZitfDSQ25ZDi1AomrW8cggZ",
+  "programSolscanUrl": "https://solscan.io/account/8Lf2ha762v4DgYTZHUeLxc9EPqaJRKxfZtT4UWGeRHVb?cluster=devnet",
+  "deployTransaction": {
+    "signature": "pMgPGfaPpunnVoowDnMHnDqiWKpNStYb6GHUvrktuLS8xo8VTfJbXV6bVnzXnhxCESC9SbxLCfXP1z3edjarP39",
+    "slot": 530565826,
+    "computeUnitsConsumed": 2670,
+    "solscanUrl": "https://solscan.io/tx/pMgPGfaPpunnVoowDnMHnDqiWKpNStYb6GHUvrktuLS8xo8VTfJbXV6bVnzXnhxCESC9SbxLCfXP1z3edjarP39?cluster=devnet"
+  },
+  "predictPmAmmProgramId": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
+  "predictMusdcMint": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ",
+  "collateralMint": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ",
+  "collateralMintSource": "predict_devnet_musdc",
+  "collateralMintSolscanUrl": "https://solscan.io/account/3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ?cluster=devnet",
+  "judgingEpoch": {
+    "epochId": "1",
+    "epochPda": "9TsvVD3XxuVbQEVUWMzCeDtDCrf16EC2DJLPqbBxdBXp",
+    "epochSolscanUrl": "https://solscan.io/account/9TsvVD3XxuVbQEVUWMzCeDtDCrf16EC2DJLPqbBxdBXp?cluster=devnet",
+    "vaultPda": "HqVhdb7UiZ2PPxUfpoaFShirhwqn8NHxxfSyHHTDPFrb",
+    "vaultSolscanUrl": "https://solscan.io/account/HqVhdb7UiZ2PPxUfpoaFShirhwqn8NHxxfSyHHTDPFrb?cluster=devnet",
+    "collateralMint": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ",
+    "collateralSymbol": "mUSDC",
+    "eventKind": 0,
+    "perpFeed": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+    "eventFeedA": "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
+    "strikePriceE6": "47790000000",
+    "strikeUsd": 47790,
+    "startTs": 1796673298,
+    "endTs": 1797882898,
+    "startIso": "2026-12-07T19:54:58.000Z",
+    "endIso": "2026-12-21T19:54:58.000Z",
+    "durationSec": "1209600",
+    "isSimMode": false,
+    "initialHouseVaultRaw": "400000000",
+    "initialPoolReserveRaw": "300000000",
+    "maxNetOiRaw": "500000000000",
+    "initTx": {
+      "signature": "5udQmWm3CaSmBVY3Rqd6yndy9xjuLSJuF8Mn4ztZq9AEG7XcJr4R9omcuKLp6ccTapxF7Kbekaj7Wq492iLRfs9W",
+      "slot": 530574110,
+      "computeUnitsConsumed": 26751,
+      "solscanUrl": "https://solscan.io/tx/5udQmWm3CaSmBVY3Rqd6yndy9xjuLSJuF8Mn4ztZq9AEG7XcJr4R9omcuKLp6ccTapxF7Kbekaj7Wq492iLRfs9W?cluster=devnet",
+      "detail": "Initialized 14-day live mUSDC Judging Epoch #1 (BTC > $47,790.00, 400 mUSDC vault + 300 mUSDC Rift, max_net_oi $500k)"
+    },
+    "burnerVerification": {
+      "burnerPubkey": "87Ky2j6q7mk8uMyLqCoDBYhyehgM3ZKGDnXTqrbYa4ra",
+      "burnerTraderPda": "72sZthwyGkuhGnXMriZzthSwseWnycaxpHUVH6XHuGeg",
+      "faucetTxSignature": "2cCcvHLTRr3GsMmKm1WCCVQFLEN9Yc9A2uPgTShhsFunGTASkrcLQ165swaXeX63gEXBv9fybcadjbcJiY7h2cww",
+      "transactions": [
+        {
+          "step": "burner_1_mint_split",
+          "instruction": "mint_split",
+          "signature": "vPATzpEB8gasn29gE5RyCGzfHgCEpXD7D3cHLjzCm98YZfcTQMfun52puTNprmEU1X9oMsCsFpMwSSjXZbX9udi",
+          "slot": 530574152,
+          "computeUnitsConsumed": 18072,
+          "solscanUrl": "https://solscan.io/tx/vPATzpEB8gasn29gE5RyCGzfHgCEpXD7D3cHLjzCm98YZfcTQMfun52puTNprmEU1X9oMsCsFpMwSSjXZbX9udi?cluster=devnet",
+          "detail": "Fresh burner split 20.00 mUSDC -> 20.00 αUSDC + 20.00 ωUSDC on Judging Epoch #1"
+        },
+        {
+          "step": "burner_2_open_alpha",
+          "instruction": "open_cond_perp",
+          "signature": "4QQRN2Bd29iJuF9WsaSQEJHESDKysHhDMgfPwV2F7kgNyEQFRWZbo7UpajRAoFqYdtGBZXDgG4tLoAYeBZw7tTB2",
+          "slot": 530574160,
+          "computeUnitsConsumed": 13655,
+          "solscanUrl": "https://solscan.io/tx/4QQRN2Bd29iJuF9WsaSQEJHESDKysHhDMgfPwV2F7kgNyEQFRWZbo7UpajRAoFqYdtGBZXDgG4tLoAYeBZw7tTB2?cluster=devnet",
+          "detail": "Fresh burner opened ALPHA 25× LONG SOL/USD ($10.00 αUSDC @ live zero-CPI Pyth)"
+        },
+        {
+          "step": "burner_3_open_omega",
+          "instruction": "open_cond_perp",
+          "signature": "4r5bybb9ZipfCQMef5JoZKAw8snswLqo7zWTGYgWZHLrMoNHgZgvwHUGzjck1cMc9k9q5uHPRTobrfNedPcx6ijc",
+          "slot": 530574168,
+          "computeUnitsConsumed": 13637,
+          "solscanUrl": "https://solscan.io/tx/4r5bybb9ZipfCQMef5JoZKAw8snswLqo7zWTGYgWZHLrMoNHgZgvwHUGzjck1cMc9k9q5uHPRTobrfNedPcx6ijc?cluster=devnet",
+          "detail": "Fresh burner opened OMEGA 25× SHORT SOL/USD ($10.00 ωUSDC @ live zero-CPI Pyth)"
+        },
+        {
+          "step": "burner_4_teleport_margin",
+          "instruction": "teleport_margin",
+          "signature": "4tCLSrYQKqGqixxWcc5dz2NQ4ZarwT64t9waFZkzrQMHkQvPqDJhvVN5Hq5xXNiVygV7VrtFz3WUZLVwHtqZsZgh",
+          "slot": 530574174,
+          "computeUnitsConsumed": 90440,
+          "solscanUrl": "https://solscan.io/tx/4tCLSrYQKqGqixxWcc5dz2NQ4ZarwT64t9waFZkzrQMHkQvPqDJhvVN5Hq5xXNiVygV7VrtFz3WUZLVwHtqZsZgh?cluster=devnet",
+          "detail": "Fresh burner teleported 5.00 free ωUSDC -> 4.947504 αUSDC via dynamic pm-AMM (atomic ALPHA margin rescue)"
+        }
+      ]
+    }
+  },
+  "predictPmAmmSwaps": {
+    "programId": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
+    "programSolscanUrl": "https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet",
+    "market": {
+      "pubkey": "8UrGyFkjE9hRLBPm2eAytpmQktmh5LZtFQXxfv6cjnya",
+      "solscanUrl": "https://solscan.io/account/8UrGyFkjE9hRLBPm2eAytpmQktmh5LZtFQXxfv6cjnya?cluster=devnet",
+      "name": "BTC > $50,500 on Dec 10 20:00 UTC",
+      "marketId": "147797441151374",
+      "collateralMint": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ",
+      "yesMint": "9Lsbm93V9G2ojA2biePvwvzMQdMcGovoLRFKf3zkRbi",
+      "noMint": "DZri2RQbWFupJ6SyVs8MKitQJEb3yU1PerUmD4g1B3PB",
+      "endTs": 1796932799,
+      "endIso": "2026-12-10T19:59:59.000Z"
+    },
+    "transactions": [
+      {
+        "step": "predict_1_usdc_to_yes",
+        "instruction": "swap (usdcToYes)",
+        "feeLabel": "2% USDC entry leg",
+        "amountInUi": 5,
+        "actualOutUi": 18.631074,
+        "signature": "4ST72are9pMdLYxjF2MLNUYGh7WirzxND6HpL4wc62Ji2BVNGwXjnD2H1AjGG3dVW1acLFTtLTxbJR7Yur5U55LZ",
+        "slot": 530574495,
+        "computeUnitsConsumed": 695927,
+        "solscanUrl": "https://solscan.io/tx/4ST72are9pMdLYxjF2MLNUYGh7WirzxND6HpL4wc62Ji2BVNGwXjnD2H1AjGG3dVW1acLFTtLTxbJR7Yur5U55LZ?cluster=devnet",
+        "detail": "Swapped 5.00 mUSDC -> 18.631074 YES on live PREDICT Spark pm-AMM"
+      },
+      {
+        "step": "predict_2_yes_to_no",
+        "instruction": "swap (yesToNo)",
+        "feeLabel": "0% direct outcome swap",
+        "amountInUi": 18.631074,
+        "actualOutUi": 6.640759,
+        "signature": "5Mqnsh6QWZCakw2JAAbCHec5AMkXwjaD9tbkdY6xGWhC7Agfq6fzVRB54FrfzfaxPq3bWj3mkfuaiYtjsd2e3Eui",
+        "slot": 530574518,
+        "computeUnitsConsumed": 665062,
+        "solscanUrl": "https://solscan.io/tx/5Mqnsh6QWZCakw2JAAbCHec5AMkXwjaD9tbkdY6xGWhC7Agfq6fzVRB54FrfzfaxPq3bWj3mkfuaiYtjsd2e3Eui?cluster=devnet",
+        "detail": "Swapped 18.631074 YES -> 6.640759 NO at 0% fee on live PREDICT Spark pm-AMM"
+      }
+    ]
+  },
+  "legacySeededEpoch": {
+    "epochId": "1796671432",
+    "epochPda": "3Tc4m7G2fCAsVHcsaoNunN3jhyHofkzCm7dayfkQAmiV",
+    "epochSolscanUrl": "https://solscan.io/account/3Tc4m7G2fCAsVHcsaoNunN3jhyHofkzCm7dayfkQAmiV?cluster=devnet",
+    "vaultPda": "E6gUw3xXYzGcVybj6Ex1wG45Mu6P14TTLLtuitGSp278",
+    "traderPda": "GKd5ZMtJCrLepPJFEGMcUdsGr1MBKNHDkZ7MftUaqgnq",
+    "collateralMint": "8iTggaeWXrAjUz3E2jNWDpwNrFx6eLwGzWUiPrDCeszN",
+    "durationSec": "300",
+    "isSimMode": false,
+    "strikePriceE6": "47600000000",
+    "strikeUsd": 47600
+  },
+  "collapseProofEpoch": {
+    "epochId": "1796671467",
+    "epochPda": "7fkUqoPeQHg4ibe7UwifLHMth5P5v3RWhZ8DXUa46DGq",
+    "epochSolscanUrl": "https://solscan.io/account/7fkUqoPeQHg4ibe7UwifLHMth5P5v3RWhZ8DXUa46DGq?cluster=devnet",
+    "vaultPda": "GANUTFJiWEGWycV4LkzgsHzC6Y6nuEyLLyQHRbHTAR9Y",
+    "traderPda": "FDv6iz4i41s3PEke7HSLgp1TSYBaNPareCvfdCVe5XMD",
+    "collateralMint": "8iTggaeWXrAjUz3E2jNWDpwNrFx6eLwGzWUiPrDCeszN",
+    "durationSec": "60",
+    "isSimMode": true,
+    "strikePriceE6": "47540000000",
+    "strikeUsd": 47540
+  },
+  "oracles": {
+    "btcUsd": "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
+    "solUsd": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+    "ethUsd": "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC",
+    "snapshotBtcUsd": 47790.0,
+    "snapshotSolUsd": 59.786
+  },
+  "transactions": [
+    {
+      "step": "1_mint_collateral",
+      "instruction": "spl_token::mint_to",
+      "signature": "gfKsfyjtxqrACLRLuwDsStbo9ydouAgsEXFe1CfSdD7n4t1PHNsxAmhwF21kzFxFiEBovzDqkgFY5wavvD8NRpE",
+      "slot": null,
+      "computeUnitsConsumed": null,
+      "solscanUrl": "https://solscan.io/tx/gfKsfyjtxqrACLRLuwDsStbo9ydouAgsEXFe1CfSdD7n4t1PHNsxAmhwF21kzFxFiEBovzDqkgFY5wavvD8NRpE?cluster=devnet",
+      "detail": "Minted 25,000.00 sUSDC (6dp) Devnet test collateral to authority ATA"
+    },
+    {
+      "step": "2_init_epoch",
+      "instruction": "init_epoch",
+      "signature": "21SCiQ6g82aFu6kLbvQ1XbJZZH8nuCUzbik7Hnj85Vu5JCG96XUCtFXJ3SpUCSuAYioJThdu5zwtJGsDaEwtavWh",
+      "slot": 530566363,
+      "computeUnitsConsumed": 29750,
+      "solscanUrl": "https://solscan.io/tx/21SCiQ6g82aFu6kLbvQ1XbJZZH8nuCUzbik7Hnj85Vu5JCG96XUCtFXJ3SpUCSuAYioJThdu5zwtJGsDaEwtavWh?cluster=devnet",
+      "detail": "Initialized live 300s epoch #1796671432 (BTC > $47600.00, 300s, sim=false)"
+    },
+    {
+      "step": "3_mint_split",
+      "instruction": "mint_split",
+      "signature": "4ejs5vzXW7LZjcq3QMH912daNprKWjbTEWsFww3hRNx9j4GuTDN1ruGt58snnKDCmvMAQsmWPXbZq1WArPaCuiDa",
+      "slot": 530566377,
+      "computeUnitsConsumed": 19572,
+      "solscanUrl": "https://solscan.io/tx/4ejs5vzXW7LZjcq3QMH912daNprKWjbTEWsFww3hRNx9j4GuTDN1ruGt58snnKDCmvMAQsmWPXbZq1WArPaCuiDa?cluster=devnet",
+      "detail": "Split 200.00 sUSDC -> 200.00 αUSDC + 200.00 ωUSDC (1:1 PrismVault escrow)"
+    },
+    {
+      "step": "4_open_alpha_perp",
+      "instruction": "open_cond_perp",
+      "signature": "3Cdxf6HqGFCjH3Fj8nh7igLEZrQfsQ32Dpgam1EGroKx2PgYtaj3FEhgJDbkHRRQoyzvE5aazLnJncxmZuikhgJe",
+      "slot": 530566382,
+      "computeUnitsConsumed": 13655,
+      "solscanUrl": "https://solscan.io/tx/3Cdxf6HqGFCjH3Fj8nh7igLEZrQfsQ32Dpgam1EGroKx2PgYtaj3FEhgJDbkHRRQoyzvE5aazLnJncxmZuikhgJe?cluster=devnet",
+      "detail": "Opened ALPHA 25× LONG SOL/USD ($100.00 αUSDC margin @ live zero-CPI Pyth ~$59.56)"
+    },
+    {
+      "step": "5_open_omega_perp",
+      "instruction": "open_cond_perp",
+      "signature": "4wvyfc8Yx6PVi5vpfhiGnXYFogAsSnHouYtM6ivXTgBAUgzySvZqwXzDauunfvujDhgjk8B45ytQ4eVUTsE6K21a",
+      "slot": 530566388,
+      "computeUnitsConsumed": 13637,
+      "solscanUrl": "https://solscan.io/tx/4wvyfc8Yx6PVi5vpfhiGnXYFogAsSnHouYtM6ivXTgBAUgzySvZqwXzDauunfvujDhgjk8B45ytQ4eVUTsE6K21a?cluster=devnet",
+      "detail": "Opened OMEGA 25× SHORT SOL/USD ($100.00 ωUSDC margin @ live zero-CPI Pyth ~$59.56)"
+    },
+    {
+      "step": "6_teleport_margin",
+      "instruction": "teleport_margin",
+      "signature": "8EPynQ9qUjSjTQnQHRWzzy2yxG5QKfZNkC7m2LTQbEDQyKaTaEkFmniUvRhGaW6aK4rdFqg8mDcQP1vfRTLRuLv",
+      "slot": 530566393,
+      "computeUnitsConsumed": 60392,
+      "solscanUrl": "https://solscan.io/tx/8EPynQ9qUjSjTQnQHRWzzy2yxG5QKfZNkC7m2LTQbEDQyKaTaEkFmniUvRhGaW6aK4rdFqg8mDcQP1vfRTLRuLv?cluster=devnet",
+      "detail": "Teleported 50.00 free ωUSDC -> αUSDC via dynamic Gaussian pm-AMM (atomic ALPHA margin rescue)"
+    },
+    {
+      "step": "7_collapse_epoch",
+      "instruction": "collapse_epoch",
+      "signature": "5xCkuEDuY5eUL6igGMty41bYepdLwk5cTEF8UiMJjwk8gTDDRf8vCpEN8qqLaDPYwGdAxMgb2GGDq2oVNFkRfP3j",
+      "slot": 530566517,
+      "computeUnitsConsumed": 13572,
+      "solscanUrl": "https://solscan.io/tx/5xCkuEDuY5eUL6igGMty41bYepdLwk5cTEF8UiMJjwk8gTDDRf8vCpEN8qqLaDPYwGdAxMgb2GGDq2oVNFkRfP3j?cluster=devnet",
+      "detail": "Collapsed epoch #1796671467 wavefunction -> ALPHA wins (BTC > K, SOL +2%)"
+    },
+    {
+      "step": "8_claim_payout",
+      "instruction": "claim_payout",
+      "signature": "4LnvsytRw3NqE8TzoA3aXGPzULgJmErd6YPszbrN5QaygzEq6CwPfCMrcgcEfoDqCVpyfSH7aJQwkUUMfGgUV7TN",
+      "slot": 530566568,
+      "computeUnitsConsumed": 15527,
+      "solscanUrl": "https://solscan.io/tx/4LnvsytRw3NqE8TzoA3aXGPzULgJmErd6YPszbrN5QaygzEq6CwPfCMrcgcEfoDqCVpyfSH7aJQwkUUMfGgUV7TN?cluster=devnet",
+      "detail": "Settled surviving ALPHA perp + free αUSDC 1:1 back to SPL collateral"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+[toolchain]
+anchor_version = "0.32.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+schism = "8Lf2ha762v4DgYTZHUeLxc9EPqaJRKxfZtT4UWGeRHVb"
+
+[programs.localnet]
+schism = "8Lf2ha762v4DgYTZHUeLxc9EPqaJRKxfZtT4UWGeRHVb"
+
+[registry]
+url = "https://api.apr.dev"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/deployer.json"

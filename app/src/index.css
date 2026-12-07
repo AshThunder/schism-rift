@@ -1,0 +1,269 @@
+@import "tailwindcss";
+
+@theme {
+  /* Typography */
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Exact SCHISM: RIFT Palette */
+  --color-void: #05070B;
+  --color-obsidian: #090D15;
+  --color-obsidian-raised: #0E1420;
+  --color-obsidian-well: #06090F;
+  --color-alpha: #00E5FF;
+  --color-alpha-soft: #C7FAFF;
+  --color-omega: #FF2E7E;
+  --color-omega-soft: #FFC4DB;
+  --color-gold: #F7D16C;
+  --color-amber: #FF9B42;
+  --color-mint: #3DF5B8;
+  --color-ink: #F1F5F9;
+  --color-steel: #7D8DA6;
+  --color-steel-dim: #4E5E76;
+}
+
+:root {
+  color-scheme: dark;
+  --glass-bg: rgba(9, 14, 24, 0.86);
+  --glass-bg-strong: rgba(7, 11, 20, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-border-bright: rgba(255, 255, 255, 0.2);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --radius-shell: 10px;
+  --radius-control: 6px;
+  --radius-chip: 4px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100dvh;
+  background-color: #05070B;
+  color: #F1F5F9;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (min-width: 1024px) {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+    overflow: hidden;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Web glassmorphism approximation: frosted obsidian plate with top-lit specular hairline */
+.cockpit-glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    var(--specular-top),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.cockpit-glass-strong {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 20px 56px rgba(0, 0, 0, 0.68);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .cockpit-glass,
+  .cockpit-glass-strong {
+    background: #090D15;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Tactile physical press micro-physics */
+.tactile-btn {
+  transition:
+    transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease;
+}
+
+.tactile-btn:active:not(:disabled) {
+  transform: scale(0.98) translateY(0.5px);
+}
+
+/* Precision range slider for custom leverage controls */
+input[type="range"].rift-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].rift-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #F1F5F9;
+  border: 2px solid var(--slider-accent, #00E5FF);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--slider-accent, #00E5FF) 60%, transparent);
+  cursor: pointer;
+  transition: transform 100ms ease;
+}
+
+input[type="range"].rift-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type="range"].rift-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #F1F5F9;
+  border: 2px solid var(--slider-accent, #00E5FF);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--slider-accent, #00E5FF) 60%, transparent);
+  cursor: pointer;
+}
+
+/* Clean minimal scrollbar for drawers and logs */
+.rift-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.rift-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.rift-scroll::-webkit-scrollbar-thumb {
+  background: rgba(125, 141, 166, 0.28);
+  border-radius: 3px;
+}
+
+.rift-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(125, 141, 166, 0.48);
+}
+
+/* Animated siphon charge shimmer */
+@keyframes siphon-sweep-left {
+  0% { transform: translateX(100%); }
+  100% { transform: translateX(-100%); }
+}
+
+@keyframes siphon-sweep-right {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.animate-siphon-left {
+  animation: siphon-sweep-left 0.65s linear infinite;
+}
+
+.animate-siphon-right {
+  animation: siphon-sweep-right 0.65s linear infinite;
+}
+
+@keyframes modal-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-modal-enter {
+  animation: modal-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes drawer-enter {
+  0% {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-drawer-enter {
+  animation: drawer-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes toast-enter {
+  0% {
+    opacity: 0;
+    transform: translateX(12px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.animate-toast-enter {
+  animation: toast-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes gold-glow-pulse {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(247, 209, 108, 0.45), 0 0 0 0 rgba(247, 209, 108, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 32px rgba(247, 209, 108, 0.78), 0 0 0 4px rgba(247, 209, 108, 0.16);
+  }
+}
+
+.animate-gold-glow {
+  animation: gold-glow-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-siphon-left,
+  .animate-siphon-right,
+  .animate-modal-enter,
+  .animate-drawer-enter,
+  .animate-toast-enter,
+  .animate-gold-glow,
+  .animate-pulse {
+    animation: none !important;
+  }
+  .tactile-btn {
+    transition: none !important;
+  }
+}
+
+/* Remove number input spinners */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
