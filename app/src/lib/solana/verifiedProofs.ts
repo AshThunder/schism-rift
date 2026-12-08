@@ -91,7 +91,7 @@ export const VERIFIED_COLLAPSE_PROOF: VerifiedDevnetProof = {
   slot: 530566517,
   computeUnits: 13572,
   tag: '13.6k CU',
-  detail: 'Wavefunction collapse -> ALPHA wins (BTC > K)',
+  detail: 'Ref Epoch #1796671467 collapse -> ALPHA wins (BTC > K)',
   solscanUrl: solscanTxUrl(COLLAPSE_EPOCH_SIG),
 };
 
@@ -104,7 +104,7 @@ export const VERIFIED_CLAIM_PROOF: VerifiedDevnetProof = {
   slot: 530566568,
   computeUnits: 15527,
   tag: '15.5k CU',
-  detail: 'Settled surviving ALPHA perp + free αUSDC 1:1 to SPL',
+  detail: 'Ref Epoch #1796671467 surviving ALPHA + αUSDC 1:1 to SPL',
   solscanUrl: solscanTxUrl(CLAIM_PAYOUT_SIG),
 };
 

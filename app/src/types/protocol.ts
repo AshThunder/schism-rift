@@ -238,6 +238,17 @@ export interface KillfeedEvent {
   txSig?: string;
 }
 
+export type TxActionKind =
+  | 'faucet'
+  | 'split'
+  | 'merge'
+  | 'open_perp'
+  | 'close_perp'
+  | 'siphon'
+  | 'predict_swap'
+  | 'collapse'
+  | 'claim';
+
 export interface TxReceipt {
   id: string;
   label: string;
@@ -247,6 +258,8 @@ export interface TxReceipt {
   status: TxStatus;
   solscanUrl?: string;
   timestamp: number;
+  epochNumber?: number;
+  actionKind?: TxActionKind;
   world?: WorldId;
   program?: 'schism' | 'predict_pm_amm' | 'faucet';
 }

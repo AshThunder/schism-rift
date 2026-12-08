@@ -675,15 +675,20 @@ export function ProtocolDrawer({
             </div>
           </section>
 
-          {/* 5. VERIFIED ON-CHAIN PROOFS (DEVNET) */}
+          {/* 5. SEEDED PROTOCOL PROOFS (REFERENCE) */}
           <section className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-sans text-[11px] font-bold tracking-[0.06em] text-[#F1F5F9] uppercase">
-                Verified On-Chain Proofs (Devnet)
-              </span>
-              <span className="font-mono text-[9.5px] text-[#3DF5B8] tabular-nums whitespace-nowrap">
-                {VERIFIED_DEVNET_PROOFS.length} confirmed
-              </span>
+            <div className="space-y-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-sans text-[11px] font-bold tracking-[0.06em] text-[#F1F5F9] uppercase">
+                  Seeded Protocol Proofs (Reference)
+                </span>
+                <span className="font-mono text-[9.5px] text-[#8FA0B9] tabular-nums whitespace-nowrap">
+                  {VERIFIED_DEVNET_PROOFS.length} reference
+                </span>
+              </div>
+              <p className="font-mono text-[9.5px] text-[#7D8DA6]">
+                Historical Devnet verification txs · Your live trades appear above
+              </p>
             </div>
 
             <div className="rounded-[8px] bg-[#060A13] border border-white/[0.08] divide-y divide-white/[0.05] px-2.5 py-1">

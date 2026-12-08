@@ -136,8 +136,8 @@ function drawShareCardPng(summary: CollapseSummary): string | null {
   // Right provenance badge
   const isDevnet = summary.mode === 'devnet' && Boolean(summary.settlementTxSig);
   const badgeText = isDevnet
-    ? `SOLANA DEVNET · EPOCH #${summary.epochNumber}`
-    : `TURBO SIM 10x · EPOCH #${summary.epochNumber}`;
+    ? `DEVNET SETTLED · EPOCH #${summary.epochNumber}`
+    : `SIM SETTLED · EPOCH #${summary.epochNumber}`;
   ctx.font = '600 15px "JetBrains Mono", monospace';
   const badgeW = ctx.measureText(badgeText).width + 32;
   ctx.fillStyle = isDevnet ? 'rgba(61,245,184,0.14)' : 'rgba(247,209,108,0.14)';
@@ -375,7 +375,7 @@ export function CollapseModal({
                     : 'bg-white/[0.06] border-white/[0.12] text-[#CBD5E1]'
                 )}
               >
-                {isVerifiedDevnet ? 'DEVNET SETTLED' : 'TURBO SIM'}
+                {isVerifiedDevnet ? 'DEVNET SETTLED' : 'SIM SETTLED'}
               </span>
             </div>
 
@@ -534,17 +534,20 @@ export function CollapseModal({
             ) : (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#9BAAC2] font-semibold">TURBO SIM local replay</span>
+                  <span className="text-[#9BAAC2] font-semibold">Local epoch settled (SIM)</span>
                   <span className="text-[#7D8DA6] text-[9.5px] whitespace-nowrap">
-                    Verified Devnet proofs
+                    No on-chain collapse tx this round
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px]">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
+                  <span className="text-[#7D8DA6] text-[9.5px] whitespace-nowrap">
+                    Seeded Ref Epoch (not this round):
+                  </span>
                   <a
                     href={VERIFIED_COLLAPSE_PROOF.solscanUrl}
                     target="_blank"
                     rel="noreferrer"
-                    title={`Verified Devnet collapse_epoch (${VERIFIED_COLLAPSE_PROOF.signature})`}
+                    title={`Seeded reference Devnet collapse_epoch from proof epoch #1796671467 — not this round (${VERIFIED_COLLAPSE_PROOF.signature})`}
                     className="inline-flex items-center gap-1 text-[#00E5FF] hover:text-[#C7FAFF] tabular-nums whitespace-nowrap transition-colors"
                   >
                     <span className="text-[#8FA0B9]">collapse</span>
@@ -558,7 +561,7 @@ export function CollapseModal({
                     href={VERIFIED_CLAIM_PROOF.solscanUrl}
                     target="_blank"
                     rel="noreferrer"
-                    title={`Verified Devnet claim_payout (${VERIFIED_CLAIM_PROOF.signature})`}
+                    title={`Seeded reference Devnet claim_payout from proof epoch #1796671467 — not this round (${VERIFIED_CLAIM_PROOF.signature})`}
                     className="inline-flex items-center gap-1 text-[#3DF5B8] hover:text-[#B8FCE6] tabular-nums whitespace-nowrap transition-colors"
                   >
                     <span className="text-[#8FA0B9]">claim</span>

@@ -29,6 +29,7 @@ import {
 import { cleanCopy, fmtFundingApr, fmtPrice, fmtSignedPct, fmtSignedUsd, fmtUsd } from './uiHelpers';
 
 interface CommandDockProps {
+  epochNumber: number;
   phase: EpochPhase;
   availableUsdc: number;
   solPrice: number;
@@ -65,7 +66,30 @@ const PRESET_ORDER: { id: PresetStrategy; key: string; shortNote: string }[] = [
 
 const QUICK_AMOUNTS = [25, 100, 250];
 
+function getTxPillPrefix(tx: TxReceipt): string {
+  if (tx.actionKind === 'faucet' || tx.program === 'faucet' || /faucet|drip/i.test(tx.label)) {
+    return 'DRIP';
+  }
+  if (tx.actionKind === 'split' || /split/i.test(tx.label)) return 'SPLIT';
+  if (tx.actionKind === 'merge' || /merge/i.test(tx.label)) return 'MERGE';
+  if (
+    tx.actionKind === 'open_perp' ||
+    tx.actionKind === 'close_perp' ||
+    /open|close|perp/i.test(tx.label)
+  ) {
+    return 'PERP';
+  }
+  if (tx.actionKind === 'siphon' || /siphon|teleport/i.test(tx.label)) return 'SIPHON';
+  if (tx.actionKind === 'predict_swap' || tx.program === 'predict_pm_amm' || /predict/i.test(tx.label)) {
+    return 'SWAP';
+  }
+  if (tx.actionKind === 'claim' || /claim/i.test(tx.label)) return 'CLAIM';
+  if (tx.actionKind === 'collapse' || /collapse/i.test(tx.label)) return 'SETTLE';
+  return 'DEVNET';
+}
+
 export function CommandDock({
+  epochNumber,
   phase,
   availableUsdc,
   solPrice,
@@ -383,6 +407,7 @@ export function CommandDock({
                 id="split-collateral-input"
                 type="number"
                 min={1}
+                max={Math.max(1, Math.floor(availableUsdc))}
                 step={10}
                 value={splitAmount}
                 onChange={(e) => onSplitAmountChange(e.target.value)}
@@ -752,12 +777,31 @@ export function CommandDock({
         {/* COLUMN 3: ACTIVE REALITY POSITIONS & Δr_f PULSE */}
         <div className="px-4 py-2.5 flex flex-col justify-between gap-1.5">
           {(() => {
-            const latestDevnetTx = txReceipts.find(
+            const isFaucetTx = (tx: TxReceipt) =>
+              tx.actionKind === 'faucet' || tx.program === 'faucet' || /faucet|drip/i.test(tx.label);
+            const isConfirmedDevnet = (tx: TxReceipt) =>
+              tx.mode === 'devnet' &&
+              tx.status === 'confirmed' &&
+              Boolean(tx.signature) &&
+              Boolean(tx.solscanUrl);
+            const latestEpochTradeTx = txReceipts.find(
               (tx) =>
-                tx.mode === 'devnet' &&
-                Boolean(tx.signature) &&
-                Boolean(tx.solscanUrl)
+                isConfirmedDevnet(tx) &&
+                !isFaucetTx(tx) &&
+                tx.epochNumber === epochNumber
             );
+            const latestDripTx = latestEpochTradeTx
+              ? undefined
+              : txReceipts.find((tx) => isConfirmedDevnet(tx) && isFaucetTx(tx));
+            const pillTx = latestEpochTradeTx ?? latestDripTx;
+            const pillPrefix = pillTx ? getTxPillPrefix(pillTx) : null;
+            const pillTime = pillTx
+              ? new Date(pillTx.timestamp).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                })
+              : '';
             const activeEpochPda = epochPda ?? VERIFIED_JUDGING_EPOCH_PDA;
             return (
               <div className="flex items-center justify-between gap-2 min-w-0">
@@ -765,16 +809,32 @@ export function CommandDock({
                   Active Positions
                 </span>
                 <div className="flex items-center gap-2 min-w-0 shrink-0">
-                  {latestDevnetTx && latestDevnetTx.signature && latestDevnetTx.solscanUrl ? (
+                  {pillTx && pillTx.signature && pillTx.solscanUrl && pillPrefix ? (
                     <a
-                      href={latestDevnetTx.solscanUrl}
+                      href={pillTx.solscanUrl}
                       target="_blank"
                       rel="noreferrer"
-                      title={`Live Devnet tx: ${cleanCopy(latestDevnetTx.label)} (${latestDevnetTx.signature})`}
-                      className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-[5px] border border-[#3DF5B8]/55 bg-[#3DF5B8]/14 hover:bg-[#3DF5B8]/24 hover:border-[#3DF5B8]/80 font-mono text-[11px] font-bold text-[#7FFAD0] hover:text-[#FFFFFF] tabular-nums whitespace-nowrap shrink-0 transition-colors"
+                      title={
+                        latestEpochTradeTx
+                          ? `Epoch #${epochNumber} confirmed Devnet tx: ${cleanCopy(pillTx.label)} (${cleanCopy(pillTx.detail)}) · ${pillTime} · ${pillTx.signature}`
+                          : `Session faucet drip tx (not a trade): ${cleanCopy(pillTx.label)} (${cleanCopy(pillTx.detail)}) · ${pillTime} · ${pillTx.signature}`
+                      }
+                      className={clsx(
+                        'inline-flex items-center gap-1.5 h-6 px-2.5 rounded-[5px] border font-mono text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 transition-colors',
+                        latestEpochTradeTx
+                          ? 'border-[#3DF5B8]/55 bg-[#3DF5B8]/14 hover:bg-[#3DF5B8]/24 hover:border-[#3DF5B8]/80 text-[#7FFAD0] hover:text-[#FFFFFF]'
+                          : 'border-[#00E5FF]/45 bg-[#00E5FF]/12 hover:bg-[#00E5FF]/22 hover:border-[#00E5FF]/75 text-[#7CF3FF] hover:text-[#E2FDFF]'
+                      )}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#3DF5B8] animate-pulse shrink-0" />
-                      <span>TX {shortHash(latestDevnetTx.signature, 6, 4)}</span>
+                      <span
+                        className={clsx(
+                          'w-1.5 h-1.5 rounded-full shrink-0',
+                          latestEpochTradeTx ? 'bg-[#3DF5B8] animate-pulse' : 'bg-[#00E5FF]'
+                        )}
+                      />
+                      <span>
+                        {pillPrefix} {shortHash(pillTx.signature, 6, 4)}
+                      </span>
                       <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={2.2} />
                     </a>
                   ) : (
@@ -782,7 +842,7 @@ export function CommandDock({
                       href={solscanAccountUrl(activeEpochPda)}
                       target="_blank"
                       rel="noreferrer"
-                      title={`Verified Devnet Judging Epoch #1 PDA (${activeEpochPda})`}
+                      title={`Active Devnet Judging Epoch #1 PDA (${activeEpochPda})`}
                       className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-[5px] border border-[#00E5FF]/45 bg-[#00E5FF]/14 hover:bg-[#00E5FF]/24 hover:border-[#00E5FF]/75 font-mono text-[11px] font-bold text-[#7CF3FF] hover:text-[#E2FDFF] tabular-nums whitespace-nowrap shrink-0 transition-colors"
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] shrink-0" />

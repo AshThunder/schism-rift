@@ -197,17 +197,17 @@ export function ArenaOverlayHud({
         </section>
 
         {/* TOP-CENTER: DISMISSIBLE QUICK-START PILL OR ACTIVE DEMO BANNER (Desktop/Tablet) */}
-        <div className="hidden lg:flex flex-col items-center max-w-[600px] mx-auto px-2 pt-0.5">
+        <div className="hidden lg:flex flex-col items-center max-w-[600px] mx-auto px-2 -mt-1.5">
           {demoGuide.active ? (
-            <div className="pointer-events-auto cockpit-glass-strong rounded-[9px] border-[#F7D16C]/55 px-3.5 py-2 flex items-center gap-3 shadow-[0_8px_28px_rgba(0,0,0,0.55)]">
+            <div className="pointer-events-auto cockpit-glass-strong rounded-[8px] border-[#F7D16C]/55 px-3 py-1 flex items-center gap-2.5 shadow-[0_6px_22px_rgba(0,0,0,0.55)]">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#F7D16C] animate-pulse shrink-0" />
-                <span className="font-mono text-[11.5px] font-extrabold text-[#F7D16C] tabular-nums whitespace-nowrap">
+                <span className="w-2 h-2 rounded-full bg-[#F7D16C] animate-pulse shrink-0" />
+                <span className="font-mono text-[11px] font-extrabold text-[#F7D16C] tabular-nums whitespace-nowrap">
                   DEMO {Math.min(demoGuide.durationSec, Math.floor(demoGuide.elapsedSec))}s/
                   {demoGuide.durationSec}s
                 </span>
                 <span className="text-white/25">|</span>
-                <span className="font-sans text-[12.5px] font-semibold text-[#F8FAFC] truncate max-w-[310px]">
+                <span className="font-sans text-[12px] font-semibold text-[#F8FAFC] truncate max-w-[310px]">
                   {cleanCopy(demoGuide.headline)}
                 </span>
               </div>
@@ -217,15 +217,15 @@ export function ArenaOverlayHud({
                   onSoundClick?.();
                   actions.stopDemoClimax();
                 }}
-                className="tactile-btn inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[5px] bg-white/[0.1] hover:bg-white/[0.18] border border-white/[0.15] text-[#FFFFFF] font-mono text-[11px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                className="tactile-btn inline-flex items-center gap-1.5 h-6 px-2 rounded-[5px] bg-white/[0.1] hover:bg-white/[0.18] border border-white/[0.15] text-[#FFFFFF] font-mono text-[10.5px] font-bold whitespace-nowrap cursor-pointer shrink-0"
               >
                 <Square className="w-2.5 h-2.5 fill-current" />
                 STOP
               </button>
             </div>
           ) : showQuickStart && phase !== 'SETTLED' ? (
-            <div className="pointer-events-auto cockpit-glass rounded-[9px] border-white/[0.16] pl-3.5 pr-2 py-1.5 flex items-center gap-3 shadow-[0_8px_28px_rgba(0,0,0,0.5)]">
-              <div className="hidden xl:flex items-center gap-2 font-mono text-[11.5px] font-semibold text-[#CBD5E1] whitespace-nowrap">
+            <div className="pointer-events-auto cockpit-glass rounded-[8px] border-white/[0.16] pl-3 pr-1.5 py-1 flex items-center gap-2.5 shadow-[0_6px_22px_rgba(0,0,0,0.5)]">
+              <div className="hidden xl:flex items-center gap-2 font-mono text-[11px] font-semibold text-[#CBD5E1] whitespace-nowrap">
                 <span>
                   <strong className="text-[#FFFFFF] font-bold">1.</strong> Split $100
                 </span>
@@ -245,9 +245,9 @@ export function ArenaOverlayHud({
                   void actions.runDemoClimax();
                 }}
                 className={clsx(
-                  'tactile-btn inline-flex items-center gap-1.5 h-8 px-3.5 rounded-[6px]',
-                  'bg-[#F7D16C] hover:bg-[#FBE08F] text-[#05070B] font-mono text-[11.5px] font-extrabold tracking-wide whitespace-nowrap cursor-pointer',
-                  'shadow-[0_0_24px_rgba(247,209,108,0.4)]'
+                  'tactile-btn inline-flex items-center gap-1.5 h-7 px-3 rounded-[6px]',
+                  'bg-[#F7D16C] hover:bg-[#FBE08F] text-[#05070B] font-mono text-[11px] font-extrabold tracking-wide whitespace-nowrap cursor-pointer',
+                  'shadow-[0_0_20px_rgba(247,209,108,0.38)]'
                 )}
               >
                 <Play className="w-3 h-3 fill-current shrink-0" />
@@ -257,7 +257,7 @@ export function ArenaOverlayHud({
                 type="button"
                 onClick={() => actions.dismissQuickStart()}
                 aria-label="Dismiss quick start"
-                className="tactile-btn p-1.5 rounded-[5px] text-[#9BAAC2] hover:text-[#FFFFFF] hover:bg-white/[0.09] cursor-pointer"
+                className="tactile-btn p-1 rounded-[5px] text-[#9BAAC2] hover:text-[#FFFFFF] hover:bg-white/[0.09] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" strokeWidth={2} />
               </button>

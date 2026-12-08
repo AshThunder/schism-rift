@@ -242,6 +242,8 @@ export interface FaucetResult {
   status: 'funded' | 'rate_limited' | 'error';
   message: string;
   signature?: string;
+  solDripped?: number;
+  solSkipped?: boolean;
 }
 
 export function shouldAutoRequestFaucet(pubkey: string): boolean {
@@ -318,30 +320,20 @@ export async function requestPredictFaucetDrip(pubkey: string): Promise<FaucetRe
       undefined;
 
     // PREDICT faucet skips SOL when its reserve is low (`sol: 0, solSkipped: "reserve"`).
-    // Attempt a best-effort native Devnet SOL airdrop so fresh browser burners can sign real txs.
-    const solDripped = typeof json?.sol === 'number' ? json.sol : 0;
-    let airdroppedSol = false;
-    if (solDripped <= 0 || Boolean(json?.solSkipped)) {
-      try {
-        const conn = getDevnetConnection();
-        const pk = new PublicKey(pubkey);
-        const bal = await conn.getBalance(pk, 'confirmed');
-        if (bal < 0.005 * LAMPORTS_PER_SOL) {
-          await conn.requestAirdrop(pk, Math.round(0.1 * LAMPORTS_PER_SOL));
-          airdroppedSol = true;
-        }
-      } catch {
-        // Devnet public SOL airdrop may be rate-limited; burner still holds 1,000 mUSDC cleanly
-      }
-    }
+    // Do NOT auto-call public devnet `requestAirdrop` here (returns HTTP 410 on api.devnet.solana.com).
+    const solDripped =
+      typeof json?.sol === 'number' && Number.isFinite(json.sol) ? json.sol : 0;
+    const solSkipped = Boolean(json?.solSkipped) || solDripped <= 0;
 
     return {
       status: 'funded',
       message:
-        solDripped > 0 || airdroppedSol
-          ? '1,000 mUSDC + Devnet SOL dripped'
-          : '1,000 mUSDC dripped (fund ≥0.01 Devnet SOL for gas)',
+        solDripped > 0
+          ? `1,000 mUSDC + ${solDripped} SOL dripped`
+          : '1,000 mUSDC dripped (0 SOL - faucet reserve low). Fund ≥0.01 Devnet SOL at faucet.solana.com for live tx gas.',
       signature: sig,
+      solDripped,
+      solSkipped,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Network error';

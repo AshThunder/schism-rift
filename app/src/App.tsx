@@ -291,6 +291,7 @@ function SchismCockpit() {
 
       {/* Bottom 3-Column Command Dock */}
       <CommandDock
+        epochNumber={state.epochNumber}
         phase={state.phase}
         availableUsdc={state.wallet.activeUsdcBalance}
         solPrice={state.oracle.sol}

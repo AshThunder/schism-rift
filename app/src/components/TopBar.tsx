@@ -579,6 +579,7 @@ export function TopBar({
               type="button"
               onClick={() => setWalletMenuOpen((v) => !v)}
               aria-expanded={walletMenuOpen}
+              title={`Cockpit Credit: ${fmtUsd(wallet.activeUsdcBalance, 2)} (instant split balance) · On-chain SPL mUSDC: ${fmtUsd(wallet.mUsdcBalance, 2)} · Devnet SOL: ${wallet.solBalance.toFixed(4)}`}
               className={clsx(
                 'tactile-btn inline-flex items-center gap-1.5 h-9 px-2 sm:px-3 py-1.5 rounded-[7px] border font-mono text-[12px] sm:text-[12.5px] font-bold whitespace-nowrap cursor-pointer',
                 walletMenuOpen
@@ -696,12 +697,30 @@ export function TopBar({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between px-3 py-2 mb-3 rounded-[7px] bg-white/[0.04] border border-white/[0.09] font-mono text-[12px]">
+                <div
+                  title="Local cockpit credit used for instant 60fps splits. When funded with Devnet SOL + SPL mUSDC, actions also broadcast live on-chain Anchor transactions."
+                  className="flex items-center justify-between px-3 py-2 mb-3 rounded-[7px] bg-white/[0.04] border border-white/[0.09] font-mono text-[12px]"
+                >
                   <span className="text-[#9BAAC2] font-semibold">Cockpit Credit</span>
                   <span className="text-[#FFFFFF] font-bold tabular-nums">
                     {fmtUsd(wallet.activeUsdcBalance, 2)}
                   </span>
                 </div>
+
+                {!wallet.isDevnetReady && (
+                  <p className="mb-2.5 px-2.5 py-1.5 rounded-[6px] bg-[#F7D16C]/[0.08] border border-[#F7D16C]/30 font-mono text-[10.5px] leading-snug text-[#FCE9B1]">
+                    Fund ≥0.01 Devnet SOL at{' '}
+                    <a
+                      href="https://faucet.solana.com"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline text-[#F7D16C] hover:text-[#FFFFFF]"
+                    >
+                      faucet.solana.com
+                    </a>{' '}
+                    for live tx gas
+                  </p>
+                )}
 
                 {/* Faucet Drip */}
                 <button
@@ -763,7 +782,7 @@ export function TopBar({
                             href={tx.solscanUrl}
                             target="_blank"
                             rel="noreferrer"
-                            title={`Verify ${tx.signature} on Solscan Devnet`}
+                            title={`${cleanCopy(tx.label)} · ${new Date(tx.timestamp).toLocaleTimeString()} · Verify ${tx.signature} on Solscan Devnet`}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#00E5FF]/12 border border-[#00E5FF]/35 hover:bg-[#00E5FF]/22 hover:border-[#00E5FF]/65 text-[#7CF3FF] hover:text-[#E2FDFF] font-bold tabular-nums whitespace-nowrap shrink-0 transition-colors"
                           >
                             <span>{shortHash(tx.signature!, 6, 4)}</span>

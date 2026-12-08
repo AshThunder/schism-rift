@@ -772,13 +772,17 @@ export function useSchismEngine(): UseSchismEngineReturn {
   const addReceipt = useCallback(
     (receipt: TxReceipt, showToast = true) => {
       const eng = engineRef.current!;
-      const txReceipts = [receipt, ...eng.state.txReceipts].slice(0, MAX_RECEIPTS);
+      const stampedReceipt: TxReceipt =
+        receipt.epochNumber !== undefined
+          ? receipt
+          : { ...receipt, epochNumber: eng.state.epochNumber };
+      const txReceipts = [stampedReceipt, ...eng.state.txReceipts].slice(0, MAX_RECEIPTS);
       const confirmedDevnetTxCount =
-        receipt.mode === 'devnet' && receipt.status === 'confirmed'
+        stampedReceipt.mode === 'devnet' && stampedReceipt.status === 'confirmed'
           ? eng.state.onChain.confirmedDevnetTxCount + 1
           : eng.state.onChain.confirmedDevnetTxCount;
       const activeToasts = showToast
-        ? [receipt, ...eng.state.activeToasts.filter((t) => t.id !== receipt.id)].slice(0, MAX_TOASTS)
+        ? [stampedReceipt, ...eng.state.activeToasts.filter((t) => t.id !== stampedReceipt.id)].slice(0, MAX_TOASTS)
         : eng.state.activeToasts;
 
       eng.state = {
@@ -911,15 +915,20 @@ export function useSchismEngine(): UseSchismEngineReturn {
       },
     };
     if (res.status === 'funded' && res.signature) {
+      const sol = res.solDripped ?? 0;
       addReceipt({
         id: makeId('tx'),
         label: 'FAUCET DRIP',
-        detail: '1,000 mUSDC + Devnet SOL',
+        detail:
+          sol > 0
+            ? `1,000 mUSDC + ${sol} SOL`
+            : '1,000 mUSDC (0 SOL - faucet reserve low)',
         signature: res.signature,
         mode: 'devnet',
         status: 'confirmed',
         solscanUrl: solscanTxUrl(res.signature),
         timestamp: Date.now(),
+        actionKind: 'faucet',
         program: 'faucet',
       });
     }
@@ -966,6 +975,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           mode: 'devnet',
           status: 'pending',
           timestamp: now,
+          actionKind: 'predict_swap',
           world: targetWorld,
           program: 'predict_pm_amm',
         },
@@ -1136,9 +1146,16 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const ethChangePct =
         s.oracle.ethStart > 0 ? ((s.oracle.eth - s.oracle.ethStart) / s.oracle.ethStart) * 100 : 0;
 
-      // Only attach a Solscan link if we actually have a confirmed Devnet tx from this session!
-      const latestDevnet = s.txReceipts.find(
-        (r) => r.mode === 'devnet' && r.status === 'confirmed' && r.signature
+      // ONLY populate settlementTxSig / solscanUrl when an actual on-chain
+      // collapse_epoch or claim_payout tx confirmed for THIS exact epoch!
+      const settlementTx = s.txReceipts.find(
+        (r) =>
+          r.mode === 'devnet' &&
+          r.status === 'confirmed' &&
+          Boolean(r.signature) &&
+          Boolean(r.solscanUrl) &&
+          r.epochNumber === s.epochNumber &&
+          (r.actionKind === 'collapse' || r.actionKind === 'claim')
       );
 
       const summary: CollapseSummary = {
@@ -1164,9 +1181,9 @@ export function useSchismEngine(): UseSchismEngineReturn {
         lvrSavedUsd: +s.rift.lvrSavedUsd.toFixed(2),
         finalFundingSpreadApr: +s.correlation.fundingSpreadApr.toFixed(1),
         finalImpliedCorr: +s.correlation.impliedCorr.toFixed(2),
-        mode: s.feedMode === 'LIVE' && latestDevnet ? 'devnet' : 'sim',
-        settlementTxSig: latestDevnet?.signature,
-        solscanUrl: latestDevnet?.solscanUrl,
+        mode: settlementTx ? 'devnet' : 'sim',
+        settlementTxSig: settlementTx?.signature,
+        solscanUrl: settlementTx?.solscanUrl,
         timestamp: nowMs,
       };
 
@@ -1342,6 +1359,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           mode: 'devnet',
           status: 'pending',
           timestamp: nowMs,
+          actionKind: 'split',
           program: 'schism',
         });
         enqueueSchismTx(async () => {
@@ -1375,6 +1393,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
             mode: 'sim',
             status: 'sim',
             timestamp: nowMs,
+            actionKind: 'split',
             program: 'schism',
           },
           true
@@ -1434,6 +1453,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
         mode: 'sim',
         status: 'sim',
         timestamp: nowMs,
+        actionKind: 'merge',
         program: 'schism',
       });
       commitUi(nowMs);
@@ -1533,6 +1553,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
             mode: 'devnet',
             status: 'pending',
             timestamp: nowMs,
+            actionKind: 'open_perp',
             world: worldId,
             program: 'schism',
           },
@@ -1571,6 +1592,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           mode: 'sim',
           status: 'sim',
           timestamp: nowMs,
+          actionKind: 'open_perp',
           world: worldId,
           program: 'schism',
         });
@@ -1642,6 +1664,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           mode: 'devnet',
           status: 'pending',
           timestamp: nowMs,
+          actionKind: 'close_perp',
           world: worldId,
           program: 'schism',
         });
@@ -1672,6 +1695,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           mode: 'sim',
           status: 'sim',
           timestamp: nowMs,
+          actionKind: 'close_perp',
           world: worldId,
           program: 'schism',
         });
@@ -1922,6 +1946,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           mode: 'devnet',
           status: 'pending',
           timestamp: nowMs,
+          actionKind: 'siphon',
           world: toWorld,
           program: 'schism',
         });
@@ -1957,6 +1982,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           mode: 'sim',
           status: 'sim',
           timestamp: nowMs,
+          actionKind: 'siphon',
           world: toWorld,
           program: 'schism',
         });
@@ -2103,6 +2129,8 @@ export function useSchismEngine(): UseSchismEngineReturn {
         mode: 'devnet',
         status: 'pending',
         timestamp: Date.now(),
+        epochNumber: summary.epochNumber,
+        actionKind: 'claim',
         world: summary.winner,
         program: 'schism',
       });
@@ -2227,7 +2255,9 @@ export function useSchismEngine(): UseSchismEngineReturn {
         },
       };
       commitUi();
-      if ((sol < 0.003 || mUsdc < 1) && shouldAutoRequestFaucet(pk)) {
+      // Skip auto-drip on reload when the burner already holds >= 100 SPL mUSDC
+      // (avoids unnecessary 429 rate-limit hits; manual DRIP button remains clickable).
+      if (mUsdc < 100 && shouldAutoRequestFaucet(pk)) {
         void requestFaucetDrip();
       }
     });

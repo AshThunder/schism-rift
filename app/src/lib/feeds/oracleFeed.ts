@@ -122,7 +122,7 @@ export function decodePythPriceUpdateV2(raw: Uint8Array): DecodedPythPrice | nul
 /**
  * Starts dual live oracle listeners:
  *  - Tier 1: Solana Devnet WS `accountSubscribe` + 5s `getMultipleAccounts` RPC fallback
- *  - Tier 2: Jupiter `lite-api.jup.ag/price/v3` 3s companion spot poller w/ exponential backoff
+ *  - Tier 2: Jupiter `lite-api.jup.ag/price/v3` 5s companion spot poller w/ 429 exponential backoff (5s->10s->20s->30s)
  * Returns an idempotent `stop()` cleanup callback.
  */
 export function startLiveOracleFeed(
@@ -135,9 +135,11 @@ export function startLiveOracleFeed(
   let rpcTimer: ReturnType<typeof setTimeout> | null = null;
   let jupTimer: ReturnType<typeof setTimeout> | null = null;
 
+  const JUP_BASE_MS = 5_000;
+  const JUP_MAX_MS = 30_000;
   let wsRetryMs = 1500;
   let rpcRetryMs = 4500;
-  let jupRetryMs = 2800;
+  let jupRetryMs = JUP_BASE_MS;
   let lastWsUpdateMs = 0;
 
   const subIdToSymbol = new Map<number, 'sol' | 'btc' | 'eth'>();
@@ -322,9 +324,13 @@ export function startLiveOracleFeed(
     }
   };
 
-  // Tier 2 companion live spot: Jupiter lite-api price/v3 (fast sub-3s movement between Pyth pushes)
+  // Tier 2 companion live spot: Jupiter lite-api price/v3 (5s base, 5s->10s->20s->30s backoff on 429, pauses when tab hidden)
   const pollJupiter = async () => {
     if (stopped) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      jupTimer = setTimeout(() => void pollJupiter(), jupRetryMs);
+      return;
+    }
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 4500);
     try {
@@ -333,8 +339,9 @@ export function startLiveOracleFeed(
         signal: ctrl.signal,
       });
       if (res.status === 429) {
-        jupRetryMs = Math.min(25_000, Math.round(jupRetryMs * 2));
+        jupRetryMs = Math.min(JUP_MAX_MS, jupRetryMs * 2);
       } else if (res.ok) {
+        jupRetryMs = JUP_BASE_MS;
         const json = await res.json();
         const root = json?.data ?? json;
         const readPrice = (mint: string): number | undefined => {
@@ -347,7 +354,6 @@ export function startLiveOracleFeed(
         const btc = readPrice(JUPITER_TOKEN_MINTS.wbtc);
         const eth = readPrice(JUPITER_TOKEN_MINTS.weth);
         if (sol || btc || eth) {
-          jupRetryMs = 3000;
           onStatus?.(true);
           onUpdate({
             sol,
@@ -359,7 +365,7 @@ export function startLiveOracleFeed(
         }
       }
     } catch {
-      jupRetryMs = Math.min(20_000, Math.round(jupRetryMs * 1.5));
+      jupRetryMs = Math.min(JUP_MAX_MS, Math.round(jupRetryMs * 1.5));
     } finally {
       clearTimeout(timeout);
     }
