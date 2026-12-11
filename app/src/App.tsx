@@ -5,6 +5,7 @@ import { ArenaOverlayHud } from '@/components/ArenaOverlayHud';
 import { CockpitErrorBoundary } from '@/components/CockpitErrorBoundary';
 import { CollapseModal } from '@/components/CollapseModal';
 import { CommandDock } from '@/components/CommandDock';
+import { ProductTour } from '@/components/ProductTour';
 import { ProtocolDrawer } from '@/components/ProtocolDrawer';
 import { TopBar } from '@/components/TopBar';
 import { TxToastTray } from '@/components/TxToastTray';
@@ -29,6 +30,7 @@ function SchismCockpit() {
 
   const [muted, setMuted] = useState<boolean>(() => soundEngine.isMuted());
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(true);
   const [splitAmount, setSplitAmount] = useState('100');
   const [customPopoverOpen, setCustomPopoverOpen] = useState(false);
   const [customAlphaSide, setCustomAlphaSide] = useState<PerpSide>('LONG');
@@ -46,6 +48,8 @@ function SchismCockpit() {
   phaseRef.current = state.phase;
   const availRef = useRef(state.wallet.activeUsdcBalance);
   availRef.current = state.wallet.activeUsdcBalance;
+  const tourOpenRef = useRef(tourOpen);
+  tourOpenRef.current = tourOpen;
 
   // Lightweight 1s clock for relative timestamps in killfeed & tx drawer
   useEffect(() => {
@@ -140,6 +144,28 @@ function SchismCockpit() {
     soundEngine.playClick();
   }, []);
 
+  const handleOpenTour = useCallback(() => {
+    soundEngine.playClick();
+    if (heldKeyRef.current) {
+      heldKeyRef.current = null;
+      actions.stopHoldSiphon();
+    }
+    setDrawerOpen(false);
+    setCustomPopoverOpen(false);
+    setTourOpen(true);
+  }, [actions]);
+
+  const handleCloseTour = useCallback(() => {
+    setTourOpen(false);
+  }, []);
+
+  const handleStartDemoFromTour = useCallback(() => {
+    setTourOpen(false);
+    setSummaryReopened(false);
+    setSavedCollapseSummary(null);
+    void actions.runDemoClimax();
+  }, [actions]);
+
   const handleCustomChange = useCallback(
     (patch: {
       alphaSide?: PerpSide;
@@ -182,6 +208,10 @@ function SchismCockpit() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      // While the interactive onboarding tour is open, ProductTour handles Arrow/Enter/Esc
+      // and trading shortcuts (Q/E/1/2/3/M/?) must not fire accidentally.
+      if (tourOpenRef.current) return;
 
       if (e.key === 'Escape') {
         setDrawerOpen(false);
@@ -287,11 +317,13 @@ function SchismCockpit() {
         demoActive={state.demoGuide.active}
         muted={muted}
         drawerOpen={drawerOpen}
+        tourOpen={tourOpen}
         onToggleMute={handleToggleMute}
         onToggleDrawer={() => {
           soundEngine.playClick();
           setDrawerOpen((v) => !v);
         }}
+        onOpenTour={handleOpenTour}
         actions={actions}
       />
 
@@ -382,6 +414,14 @@ function SchismCockpit() {
         onClaimAndNext={handleClaimAndNextEpoch}
         onReplayDemo={handleReplayDemo}
         onDismiss={handleDismissCollapseModal}
+      />
+
+      {/* Interactive Spotlight Coach-Marks Product Tour (opens on load, instant cancel) */}
+      <ProductTour
+        open={tourOpen}
+        onClose={handleCloseTour}
+        onStartDemo={handleStartDemoFromTour}
+        onSoundClick={handleSoundClick}
       />
     </div>
   );

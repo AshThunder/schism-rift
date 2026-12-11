@@ -126,6 +126,13 @@ export function ArenaOverlayHud({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2 sm:p-3">
+      {/* Invisible Anchor Framing Both Destructible Glass Towers & Central Rift for Product Tour */}
+      <div
+        data-tour="arena-towers"
+        aria-hidden="true"
+        className="pointer-events-none absolute left-3 right-3 sm:left-[12%] sm:right-[12%] top-[26%] sm:top-[16%] h-[42%] sm:h-[48%]"
+      />
+
       {/* TOP SAFE ZONE: ALPHA Plate | Quick-Start / Demo Banner | OMEGA Plate */}
       <div className="relative flex items-start justify-between gap-2">
         {/* TOP-LEFT: ALPHA WORLD PLATE */}
@@ -644,6 +651,7 @@ export function ArenaOverlayHud({
       {/* CENTER-BOTTOM: FLOATING HOLD-TO-SIPHON BRIDGE */}
       <div className="mt-auto flex justify-center pb-1">
         <div
+          data-tour="siphon-bridge"
           className={clsx(
             'pointer-events-auto cockpit-glass-strong rounded-[10px] px-2 sm:px-3 py-1.5 sm:py-2 flex items-center gap-1.5 sm:gap-2.5 max-w-full',
             'shadow-[0_8px_32px_rgba(0,0,0,0.65)]',

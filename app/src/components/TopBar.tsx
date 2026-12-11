@@ -3,6 +3,7 @@ import { clsx } from 'clsx';
 import {
   Check,
   ChevronDown,
+  Compass,
   Copy,
   Droplets,
   ExternalLink,
@@ -55,8 +56,10 @@ interface TopBarProps {
   demoActive: boolean;
   muted: boolean;
   drawerOpen: boolean;
+  tourOpen: boolean;
   onToggleMute: () => void;
   onToggleDrawer: () => void;
+  onOpenTour: () => void;
   actions: SchismActions;
 }
 
@@ -86,8 +89,10 @@ export function TopBar({
   demoActive,
   muted,
   drawerOpen,
+  tourOpen,
   onToggleMute,
   onToggleDrawer,
+  onOpenTour,
   actions,
 }: TopBarProps) {
   const [simMenuOpen, setSimMenuOpen] = useState(false);
@@ -201,7 +206,7 @@ export function TopBar({
               type="button"
               onClick={() => actions.setEventGate('BTC_STRIKE')}
               className={clsx(
-                'tactile-btn px-2.5 py-1.5 rounded-[5px] font-mono text-[12px] font-bold whitespace-nowrap cursor-pointer',
+                'tactile-btn px-2 py-1.5 rounded-[5px] font-mono text-[12px] font-bold whitespace-nowrap cursor-pointer',
                 gateKind === 'BTC_STRIKE'
                   ? 'bg-[#151F33] text-[#FFFFFF] border border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                   : 'text-[#9BAAC2] hover:text-[#F1F5F9] border border-transparent'
@@ -213,7 +218,7 @@ export function TopBar({
               type="button"
               onClick={() => actions.setEventGate('SOL_ETH_RACE')}
               className={clsx(
-                'tactile-btn px-2.5 py-1.5 rounded-[5px] font-mono text-[12px] font-bold whitespace-nowrap cursor-pointer',
+                'tactile-btn px-2 py-1.5 rounded-[5px] font-mono text-[12px] font-bold whitespace-nowrap cursor-pointer',
                 gateKind === 'SOL_ETH_RACE'
                   ? 'bg-[#151F33] text-[#FFFFFF] border border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                   : 'text-[#9BAAC2] hover:text-[#F1F5F9] border border-transparent'
@@ -224,7 +229,7 @@ export function TopBar({
           </div>
 
           {/* Live Delta Badge */}
-          <div className="hidden min-[1380px]:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[7px] bg-[#0C1322] border border-white/[0.13] font-mono text-[12px] font-bold tabular-nums whitespace-nowrap shrink-0">
+          <div className="hidden min-[1380px]:flex items-center gap-1.5 px-2 py-1.5 rounded-[7px] bg-[#0C1322] border border-white/[0.13] font-mono text-[12px] font-bold tabular-nums whitespace-nowrap shrink-0">
             {gateKind === 'BTC_STRIKE' ? (
               <>
                 <span className="text-[#9BAAC2] font-semibold">BTC</span>
@@ -348,10 +353,10 @@ export function TopBar({
           </div>
         )}
 
-        {/* RIGHT CLUSTER: Mode Switcher + Proof & Math + Audio + Wallet */}
-        <div className="order-2 lg:order-3 flex items-center gap-1.5 shrink-0">
+        {/* RIGHT CLUSTER: Mode Switcher + Audio & Tour + Proof & Wallet */}
+        <div className="order-2 lg:order-3 flex items-center gap-1 sm:gap-1.5 shrink-0">
           {/* Feed Mode Switcher + Scenario Dropdown */}
-          <div ref={simRef} className="relative flex items-center">
+          <div ref={simRef} data-tour="demo-mode" className="relative flex items-center">
             <div className="flex items-center p-0.5 rounded-[7px] bg-[#04070D] border border-white/[0.12]">
               <button
                 type="button"
@@ -361,7 +366,7 @@ export function TopBar({
                 }}
                 title="Live Devnet Pyth PriceUpdateV2 + Jupiter v3 feed"
                 className={clsx(
-                  'tactile-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] font-mono text-[12px] font-bold whitespace-nowrap cursor-pointer',
+                  'tactile-btn inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-[5px] font-mono text-[11px] sm:text-[12px] font-bold whitespace-nowrap cursor-pointer',
                   feedMode === 'LIVE'
                     ? 'bg-[#0E2421] text-[#3DF5B8] border border-[#3DF5B8]/60 shadow-[0_0_16px_rgba(61,245,184,0.22)]'
                     : 'text-[#9BAAC2] hover:text-[#F1F5F9] border border-transparent'
@@ -396,13 +401,13 @@ export function TopBar({
                   }
                 }}
                 className={clsx(
-                  'tactile-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[5px] font-mono text-[12px] font-bold whitespace-nowrap cursor-pointer',
+                  'tactile-btn inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-1 sm:py-1.5 rounded-[5px] font-mono text-[11px] sm:text-[12px] font-bold whitespace-nowrap cursor-pointer',
                   feedMode === 'TURBO_SIM'
                     ? 'bg-[#261D0D] text-[#F7D16C] border border-[#F7D16C]/60 shadow-[0_0_16px_rgba(247,209,108,0.24)]'
                     : 'text-[#9BAAC2] hover:text-[#F1F5F9] border border-transparent'
                 )}
               >
-                <Zap className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" strokeWidth={2} />
                 <span className="hidden md:inline">TURBO 10×</span>
                 <span className="md:hidden">10×</span>
               </button>
@@ -412,7 +417,7 @@ export function TopBar({
                 aria-label="Choose simulation scenario"
                 aria-expanded={simMenuOpen}
                 onClick={() => setSimMenuOpen((v) => !v)}
-                className="tactile-btn px-1.5 py-1.5 rounded-[5px] text-[#9BAAC2] hover:text-[#F1F5F9] cursor-pointer"
+                className="tactile-btn px-1 sm:px-1.5 py-1 sm:py-1.5 rounded-[5px] text-[#9BAAC2] hover:text-[#F1F5F9] cursor-pointer"
               >
                 <ChevronDown
                   className={clsx(
@@ -534,27 +539,6 @@ export function TopBar({
             )}
           </div>
 
-          {/* Proof & Math Drawer Trigger */}
-          <button
-            type="button"
-            onClick={onToggleDrawer}
-            title="Protocol proof, pm-AMM curve & tx log (?)"
-            className={clsx(
-              'tactile-btn inline-flex items-center gap-1.5 h-9 px-2.5 py-1.5 rounded-[7px] border font-mono text-[12px] font-bold whitespace-nowrap cursor-pointer',
-              drawerOpen
-                ? 'bg-[#00E5FF]/22 border-[#00E5FF]/70 text-[#FFFFFF] shadow-[0_0_18px_rgba(0,229,255,0.22)]'
-                : 'bg-[#00E5FF]/[0.09] border-[#00E5FF]/35 text-[#DFFAFF] hover:border-[#00E5FF]/65 hover:bg-[#00E5FF]/[0.16]'
-            )}
-          >
-            <ShieldCheck className="w-4 h-4 text-[#00E5FF] shrink-0" strokeWidth={2} />
-            <span className="hidden md:inline">pm-AMM</span>
-            {onChain.confirmedDevnetTxCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#3DF5B8]/22 border border-[#3DF5B8]/55 text-[#3DF5B8] text-[10.5px] font-extrabold tabular-nums leading-none">
-                {onChain.confirmedDevnetTxCount}
-              </span>
-            )}
-          </button>
-
           {/* Audio Toggle */}
           <button
             type="button"
@@ -562,7 +546,7 @@ export function TopBar({
             aria-label={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
             title={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
             className={clsx(
-              'tactile-btn inline-flex items-center justify-center w-9 h-9 rounded-[7px] border cursor-pointer shrink-0',
+              'tactile-btn inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-[7px] border cursor-pointer shrink-0',
               muted
                 ? 'bg-[#0B1220] border-white/[0.12] text-[#8FA0B9] hover:text-[#F1F5F9] hover:border-white/[0.24]'
                 : 'bg-[#0D1626] border-white/[0.18] text-[#F1F5F9] hover:border-[#00E5FF]/55'
@@ -575,19 +559,63 @@ export function TopBar({
             )}
           </button>
 
-          {/* Wallet Pill + Popover */}
-          <div ref={walletRef} className="relative">
+          {/* Interactive Tour Replay Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              setSimMenuOpen(false);
+              setWalletMenuOpen(false);
+              onOpenTour();
+            }}
+            aria-label="Replay interactive tour"
+            title="Replay interactive tour"
+            data-testid="tour-replay-btn"
+            className={clsx(
+              'tactile-btn inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-[7px] border cursor-pointer shrink-0',
+              tourOpen
+                ? 'bg-[#00E5FF]/20 border-[#00E5FF]/65 text-[#7CF3FF] shadow-[0_0_16px_rgba(0,229,255,0.2)]'
+                : 'bg-[#0D1626] border-white/[0.16] text-[#CBD5E1] hover:text-[#FFFFFF] hover:border-[#00E5FF]/55'
+            )}
+          >
+            <Compass className="w-4 h-4" strokeWidth={1.9} />
+          </button>
+
+          {/* Proof & Wallet Cluster */}
+          <div data-tour="wallet-proofs" className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {/* Proof & Math Drawer Trigger */}
             <button
               type="button"
-              onClick={() => setWalletMenuOpen((v) => !v)}
-              aria-expanded={walletMenuOpen}
-              title={
-                liveOnChainActive
-                  ? `LIVE ON-CHAIN SPL mUSDC: ${fmtUsd(wallet.activeUsdcBalance, 2)} · SIM Demo Credit: ${fmtUsd(wallet.simUsdcBalance, 2)} · Devnet SOL: ${wallet.solBalance.toFixed(4)}`
-                  : `Cockpit Credit: ${fmtUsd(wallet.activeUsdcBalance, 2)} (instant split balance) · On-chain SPL mUSDC: ${fmtUsd(wallet.mUsdcBalance, 2)} · Devnet SOL: ${wallet.solBalance.toFixed(4)}`
-              }
+              onClick={onToggleDrawer}
+              title="Protocol proof, pm-AMM curve & tx log (?)"
               className={clsx(
-                'tactile-btn inline-flex items-center gap-1.5 h-9 px-2 sm:px-3 py-1.5 rounded-[7px] border font-mono text-[12px] sm:text-[12.5px] font-bold whitespace-nowrap cursor-pointer',
+                'tactile-btn inline-flex items-center justify-center gap-1.5 h-8 px-2 sm:h-9 sm:px-2.5 py-1.5 rounded-[7px] border font-mono text-[12px] font-bold whitespace-nowrap cursor-pointer',
+                drawerOpen
+                  ? 'bg-[#00E5FF]/22 border-[#00E5FF]/70 text-[#FFFFFF] shadow-[0_0_18px_rgba(0,229,255,0.22)]'
+                  : 'bg-[#00E5FF]/[0.09] border-[#00E5FF]/35 text-[#DFFAFF] hover:border-[#00E5FF]/65 hover:bg-[#00E5FF]/[0.16]'
+              )}
+            >
+              <ShieldCheck className="w-4 h-4 text-[#00E5FF] shrink-0" strokeWidth={2} />
+              <span className="hidden md:inline">pm-AMM</span>
+              {onChain.confirmedDevnetTxCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-[4px] bg-[#3DF5B8]/22 border border-[#3DF5B8]/55 text-[#3DF5B8] text-[10.5px] font-extrabold tabular-nums leading-none">
+                  {onChain.confirmedDevnetTxCount}
+                </span>
+              )}
+            </button>
+
+            {/* Wallet Pill + Popover */}
+            <div ref={walletRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setWalletMenuOpen((v) => !v)}
+                aria-expanded={walletMenuOpen}
+                title={
+                  liveOnChainActive
+                    ? `LIVE ON-CHAIN SPL mUSDC: ${fmtUsd(wallet.activeUsdcBalance, 2)} · SIM Demo Credit: ${fmtUsd(wallet.simUsdcBalance, 2)} · Devnet SOL: ${wallet.solBalance.toFixed(4)}`
+                    : `Cockpit Credit: ${fmtUsd(wallet.activeUsdcBalance, 2)} (instant split balance) · On-chain SPL mUSDC: ${fmtUsd(wallet.mUsdcBalance, 2)} · Devnet SOL: ${wallet.solBalance.toFixed(4)}`
+                }
+                className={clsx(
+                  'tactile-btn inline-flex items-center gap-1 sm:gap-1.5 h-8 sm:h-9 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-[7px] border font-mono text-[11px] sm:text-[12px] font-bold whitespace-nowrap cursor-pointer',
                 walletMenuOpen
                   ? 'bg-[#142036] border-[#00E5FF]/70 text-[#FFFFFF] shadow-[0_0_20px_rgba(0,229,255,0.2)]'
                   : wallet.isDevnetReady
@@ -880,6 +908,7 @@ export function TopBar({
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
       </div>

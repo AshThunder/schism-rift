@@ -380,7 +380,10 @@ export function CommandDock({
     >
       <div className="w-full lg:h-[176px] grid grid-cols-1 lg:grid-cols-[minmax(300px,0.96fr)_minmax(420px,1.38fr)_minmax(380px,1.26fr)] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.1]">
         {/* COLUMN 1: SPLIT COLLATERAL (1 USDC ⇌ 1 α + 1 ω) */}
-        <div className="px-4 py-3 flex flex-col justify-between gap-2">
+        <div
+          data-tour="split-collateral"
+          className="px-4 py-3 flex flex-col justify-between gap-2"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Layers className="w-4 h-4 text-[#00E5FF] shrink-0" strokeWidth={2} />
@@ -522,7 +525,11 @@ export function CommandDock({
         </div>
 
         {/* COLUMN 2: STRATEGY PRESETS & CUSTOM DUAL SLIDERS */}
-        <div ref={popoverRef} className="relative px-4 py-3 flex flex-col justify-between gap-2">
+        <div
+          ref={popoverRef}
+          data-tour="presets"
+          className="relative px-4 py-3 flex flex-col justify-between gap-2"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-sans text-[12px] font-bold tracking-wider text-[#F8FAFC] uppercase whitespace-nowrap">
