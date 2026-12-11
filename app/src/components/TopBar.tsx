@@ -155,7 +155,10 @@ export function TopBar({
         ? 'SOLFLARE'
         : 'DEVNET BURNER';
 
-  const balanceUnit = wallet.mUsdcBalance > 0 && feedMode === 'LIVE' ? 'mUSDC' : 'USDC';
+  const liveOnChainActive =
+    feedMode === 'LIVE' && (wallet.isDevnetReady || wallet.solBalance >= 0.002);
+  const balanceUnit = liveOnChainActive ? 'mUSDC' : 'USDC';
+  const hasCents = Math.abs(wallet.activeUsdcBalance - Math.round(wallet.activeUsdcBalance)) >= 0.005;
 
   const recentDevnetTxs = txReceipts
     .filter(
@@ -579,7 +582,11 @@ export function TopBar({
               type="button"
               onClick={() => setWalletMenuOpen((v) => !v)}
               aria-expanded={walletMenuOpen}
-              title={`Cockpit Credit: ${fmtUsd(wallet.activeUsdcBalance, 2)} (instant split balance) · On-chain SPL mUSDC: ${fmtUsd(wallet.mUsdcBalance, 2)} · Devnet SOL: ${wallet.solBalance.toFixed(4)}`}
+              title={
+                liveOnChainActive
+                  ? `LIVE ON-CHAIN SPL mUSDC: ${fmtUsd(wallet.activeUsdcBalance, 2)} · SIM Demo Credit: ${fmtUsd(wallet.simUsdcBalance, 2)} · Devnet SOL: ${wallet.solBalance.toFixed(4)}`
+                  : `Cockpit Credit: ${fmtUsd(wallet.activeUsdcBalance, 2)} (instant split balance) · On-chain SPL mUSDC: ${fmtUsd(wallet.mUsdcBalance, 2)} · Devnet SOL: ${wallet.solBalance.toFixed(4)}`
+              }
               className={clsx(
                 'tactile-btn inline-flex items-center gap-1.5 h-9 px-2 sm:px-3 py-1.5 rounded-[7px] border font-mono text-[12px] sm:text-[12.5px] font-bold whitespace-nowrap cursor-pointer',
                 walletMenuOpen
@@ -609,7 +616,8 @@ export function TopBar({
               <span className="hidden xl:inline text-white/25">·</span>
               <span className="font-extrabold tabular-nums text-[#FFFFFF]">
                 {wallet.activeUsdcBalance.toLocaleString('en-US', {
-                  maximumFractionDigits: 0,
+                  minimumFractionDigits: liveOnChainActive && hasCents ? 2 : 0,
+                  maximumFractionDigits: liveOnChainActive ? 2 : 0,
                 })}{' '}
                 <span className="text-[#9BAAC2] font-semibold">{balanceUnit}</span>
               </span>
@@ -623,7 +631,7 @@ export function TopBar({
             </button>
 
             {walletMenuOpen && (
-              <div className="cockpit-glass-strong animate-modal-enter absolute right-0 top-full mt-2 w-[332px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-80px)] overflow-y-auto rift-scroll rounded-[10px] p-3.5 z-50 border-white/[0.16]">
+              <div className="cockpit-glass-strong animate-modal-enter absolute right-0 top-full mt-2 w-[360px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-80px)] overflow-y-auto rift-scroll rounded-[10px] p-3.5 z-50 border-white/[0.16]">
                 <div className="flex items-start justify-between gap-2 pb-3 border-b border-white/[0.1]">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div className="mt-0.5 p-1.5 rounded-[6px] bg-[#00E5FF]/12 border border-[#00E5FF]/30 shrink-0">
@@ -687,9 +695,23 @@ export function TopBar({
                       {wallet.solBalance.toFixed(4)}
                     </div>
                   </div>
-                  <div className="px-3 py-2.5 rounded-[7px] bg-[#05080F] border border-[#00E5FF]/22">
-                    <div className="font-mono text-[10.5px] font-bold text-[#9BAAC2] uppercase tracking-wider">
-                      SPL mUSDC
+                  <div
+                    className={clsx(
+                      'px-2.5 py-2.5 rounded-[7px] border',
+                      liveOnChainActive
+                        ? 'bg-[#051015] border-[#3DF5B8]/40 shadow-[0_0_12px_rgba(61,245,184,0.08)]'
+                        : 'bg-[#05080F] border-[#00E5FF]/22'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-[10px] font-bold text-[#9BAAC2] uppercase tracking-wider whitespace-nowrap">
+                        SPL mUSDC
+                      </span>
+                      {liveOnChainActive && (
+                        <span className="px-1 py-[1px] rounded-[3px] bg-[#3DF5B8]/18 border border-[#3DF5B8]/45 font-mono text-[8px] font-extrabold text-[#3DF5B8] tracking-wide uppercase whitespace-nowrap leading-none">
+                          LIVE ON-CHAIN
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 font-mono text-[15px] font-bold text-[#00E5FF] tabular-nums">
                       {fmtUsd(wallet.mUsdcBalance, 2)}
@@ -698,18 +720,24 @@ export function TopBar({
                 </div>
 
                 <div
-                  title="Local cockpit credit used for instant 60fps splits. When funded with Devnet SOL + SPL mUSDC, actions also broadcast live on-chain Anchor transactions."
+                  title={
+                    liveOnChainActive
+                      ? 'Persisted local demo balance used when switching to TURBO 10× simulation or zero-SOL fallback.'
+                      : 'Local cockpit credit used for instant 60fps splits. When funded with Devnet SOL + SPL mUSDC, actions also broadcast live on-chain Anchor transactions.'
+                  }
                   className="flex items-center justify-between px-3 py-2 mb-3 rounded-[7px] bg-white/[0.04] border border-white/[0.09] font-mono text-[12px]"
                 >
-                  <span className="text-[#9BAAC2] font-semibold">Cockpit Credit</span>
+                  <span className="text-[#9BAAC2] font-semibold">
+                    SIM Demo Credit
+                  </span>
                   <span className="text-[#FFFFFF] font-bold tabular-nums">
-                    {fmtUsd(wallet.activeUsdcBalance, 2)}
+                    {fmtUsd(wallet.simUsdcBalance, 2)}
                   </span>
                 </div>
 
                 {!wallet.isDevnetReady && (
                   <p className="mb-2.5 px-2.5 py-1.5 rounded-[6px] bg-[#F7D16C]/[0.08] border border-[#F7D16C]/30 font-mono text-[10.5px] leading-snug text-[#FCE9B1]">
-                    Fund ≥0.01 Devnet SOL at{' '}
+                    Fund ≥0.015 Devnet SOL at{' '}
                     <a
                       href="https://faucet.solana.com"
                       target="_blank"
@@ -793,12 +821,14 @@ export function TopBar({
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] bg-[#05080F] border border-white/[0.1] font-mono text-[11.5px]">
-                      <span className="text-[#CBD5E1] font-semibold truncate">Judging Epoch #1</span>
+                      <span className="text-[#CBD5E1] font-semibold truncate">
+                        {onChain.isUserOwnedEpoch ? 'Active Round PDA' : 'Judging Epoch #1'}
+                      </span>
                       <a
                         href={solscanAccountUrl(activeEpochPda)}
                         target="_blank"
                         rel="noreferrer"
-                        title={`View Judging Epoch #1 PDA (${activeEpochPda}) on Solscan Devnet`}
+                        title={`View ${onChain.isUserOwnedEpoch ? 'Active Round Epoch' : 'Judging Epoch #1'} PDA (${activeEpochPda}) on Solscan Devnet`}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#00E5FF]/12 border border-[#00E5FF]/35 hover:bg-[#00E5FF]/22 hover:border-[#00E5FF]/65 text-[#7CF3FF] hover:text-[#E2FDFF] font-bold tabular-nums whitespace-nowrap shrink-0 transition-colors"
                       >
                         <span>{shortHash(activeEpochPda, 6, 4)}</span>

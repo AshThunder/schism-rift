@@ -39,6 +39,7 @@ interface CommandDockProps {
   correlation: CorrelationMetrics;
   txReceipts: TxReceipt[];
   epochPda?: string | null;
+  isUserOwnedEpoch?: boolean;
   lastPresetUsed: PresetStrategy | null;
   splitAmount: string;
   onSplitAmountChange: (val: string) => void;
@@ -70,6 +71,7 @@ function getTxPillPrefix(tx: TxReceipt): string {
   if (tx.actionKind === 'faucet' || tx.program === 'faucet' || /faucet|drip/i.test(tx.label)) {
     return 'DRIP';
   }
+  if (tx.actionKind === 'init_epoch' || /epoch init/i.test(tx.label)) return 'INIT';
   if (tx.actionKind === 'split' || /split/i.test(tx.label)) return 'SPLIT';
   if (tx.actionKind === 'merge' || /merge/i.test(tx.label)) return 'MERGE';
   if (
@@ -99,6 +101,7 @@ export function CommandDock({
   correlation,
   txReceipts,
   epochPda,
+  isUserOwnedEpoch,
   lastPresetUsed,
   splitAmount,
   onSplitAmountChange,
@@ -787,13 +790,19 @@ export function CommandDock({
             const latestEpochTradeTx = txReceipts.find(
               (tx) =>
                 isConfirmedDevnet(tx) &&
+                !tx.fromPriorSession &&
                 !isFaucetTx(tx) &&
                 tx.epochNumber === epochNumber
             );
-            const latestDripTx = latestEpochTradeTx
+            const latestPriorOrDripTx = latestEpochTradeTx
               ? undefined
-              : txReceipts.find((tx) => isConfirmedDevnet(tx) && isFaucetTx(tx));
-            const pillTx = latestEpochTradeTx ?? latestDripTx;
+              : txReceipts.find(
+                  (tx) =>
+                    isConfirmedDevnet(tx) &&
+                    (tx.fromPriorSession || tx.epochNumber === 0 || isFaucetTx(tx))
+                );
+            const pillTx = latestEpochTradeTx ?? latestPriorOrDripTx;
+            const pillIsFaucet = Boolean(pillTx && isFaucetTx(pillTx));
             const pillPrefix = pillTx ? getTxPillPrefix(pillTx) : null;
             const pillTime = pillTx
               ? new Date(pillTx.timestamp).toLocaleTimeString([], {
@@ -817,7 +826,9 @@ export function CommandDock({
                       title={
                         latestEpochTradeTx
                           ? `Epoch #${epochNumber} confirmed Devnet tx: ${cleanCopy(pillTx.label)} (${cleanCopy(pillTx.detail)}) · ${pillTime} · ${pillTx.signature}`
-                          : `Session faucet drip tx (not a trade): ${cleanCopy(pillTx.label)} (${cleanCopy(pillTx.detail)}) · ${pillTime} · ${pillTx.signature}`
+                          : pillIsFaucet
+                            ? `Wallet faucet drip tx (not a trade): ${cleanCopy(pillTx.label)} (${cleanCopy(pillTx.detail)}) · ${pillTime} · ${pillTx.signature}`
+                            : `Prior-session wallet Devnet tx: ${cleanCopy(pillTx.label)} (${cleanCopy(pillTx.detail)}) · ${pillTime} · ${pillTx.signature}`
                       }
                       className={clsx(
                         'inline-flex items-center gap-1.5 h-6 px-2.5 rounded-[5px] border font-mono text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 transition-colors',
@@ -842,11 +853,17 @@ export function CommandDock({
                       href={solscanAccountUrl(activeEpochPda)}
                       target="_blank"
                       rel="noreferrer"
-                      title={`Active Devnet Judging Epoch #1 PDA (${activeEpochPda})`}
+                      title={
+                        isUserOwnedEpoch
+                          ? `Active Round Epoch PDA (${activeEpochPda})`
+                          : `Active Devnet Judging Epoch #1 PDA (${activeEpochPda})`
+                      }
                       className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-[5px] border border-[#00E5FF]/45 bg-[#00E5FF]/14 hover:bg-[#00E5FF]/24 hover:border-[#00E5FF]/75 font-mono text-[11px] font-bold text-[#7CF3FF] hover:text-[#E2FDFF] tabular-nums whitespace-nowrap shrink-0 transition-colors"
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] shrink-0" />
-                      <span>EP#1 {shortHash(activeEpochPda, 6, 4)}</span>
+                      <span>
+                        {isUserOwnedEpoch ? 'ROUND' : 'EP#1'} {shortHash(activeEpochPda, 6, 4)}
+                      </span>
                       <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={2.2} />
                     </a>
                   )}

@@ -6,16 +6,13 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Loader2,
   Play,
   ShieldCheck,
   Trophy,
   X,
 } from 'lucide-react';
-import {
-  VERIFIED_CLAIM_PROOF,
-  VERIFIED_COLLAPSE_PROOF,
-  shortHash,
-} from '@/lib/solana/verifiedProofs';
+import { shortHash } from '@/lib/solana/verifiedProofs';
 import type { CollapseSummary } from '@/types/protocol';
 import {
   copyText,
@@ -134,20 +131,31 @@ function drawShareCardPng(summary: CollapseSummary): string | null {
   ctx.fillText('SCHISM : RIFT', 162, 124);
 
   // Right provenance badge
-  const isDevnet = summary.mode === 'devnet' && Boolean(summary.settlementTxSig);
-  const badgeText = isDevnet
-    ? `DEVNET SETTLED · EPOCH #${summary.epochNumber}`
-    : `SIM SETTLED · EPOCH #${summary.epochNumber}`;
+  const isSettling = Boolean(summary.settlingOnChain);
+  const isDevnet = !isSettling && summary.mode === 'devnet' && Boolean(summary.settlementTxSig);
+  const badgeText = isSettling
+    ? `SETTLING ON DEVNET · EPOCH #${summary.epochNumber}`
+    : isDevnet
+      ? `DEVNET SETTLED · EPOCH #${summary.epochNumber}`
+      : `LOCAL SIM ROUND · EPOCH #${summary.epochNumber}`;
   ctx.font = '600 15px "JetBrains Mono", monospace';
   const badgeW = ctx.measureText(badgeText).width + 32;
-  ctx.fillStyle = isDevnet ? 'rgba(61,245,184,0.14)' : 'rgba(247,209,108,0.14)';
-  ctx.strokeStyle = isDevnet ? 'rgba(61,245,184,0.45)' : 'rgba(247,209,108,0.45)';
+  ctx.fillStyle = isDevnet
+    ? 'rgba(61,245,184,0.14)'
+    : isSettling
+      ? 'rgba(0,229,255,0.14)'
+      : 'rgba(247,209,108,0.14)';
+  ctx.strokeStyle = isDevnet
+    ? 'rgba(61,245,184,0.45)'
+    : isSettling
+      ? 'rgba(0,229,255,0.45)'
+      : 'rgba(247,209,108,0.45)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(1096 - badgeW, 98, badgeW, 34, 6);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = isDevnet ? '#3DF5B8' : '#F7D16C';
+  ctx.fillStyle = isDevnet ? '#3DF5B8' : isSettling ? '#00E5FF' : '#F7D16C';
   ctx.fillText(badgeText, 1096 - badgeW + 16, 120);
 
   // Outcome title
@@ -278,22 +286,25 @@ export function CollapseModal({
   const [claiming, setClaiming] = useState(false);
   const [replaying, setReplaying] = useState(false);
   const [exported, setExported] = useState(false);
-  const [copiedSig, setCopiedSig] = useState(false);
+  const [copiedSig, setCopiedSig] = useState<string | null>(null);
 
   if (!summary) return null;
 
   const handleCopySettlementSig = async (sig: string) => {
     const ok = await copyText(sig);
     if (ok) {
-      setCopiedSig(true);
-      window.setTimeout(() => setCopiedSig(false), 1500);
+      setCopiedSig(sig);
+      window.setTimeout(() => setCopiedSig((curr) => (curr === sig ? null : curr)), 1500);
     }
   };
 
   const winIsAlpha = summary.winner === 'ALPHA';
   const pnlPositive = summary.netPnlUsd >= 0;
+  const isSettlingOnChain = Boolean(summary.settlingOnChain);
   const isVerifiedDevnet =
-    summary.mode === 'devnet' && Boolean(summary.solscanUrl && summary.settlementTxSig);
+    !isSettlingOnChain &&
+    summary.mode === 'devnet' &&
+    Boolean(summary.solscanUrl && summary.settlementTxSig);
 
   const handleExportPng = () => {
     const dataUrl = drawShareCardPng(summary);
@@ -369,13 +380,22 @@ export function CollapseModal({
               </span>
               <span
                 className={clsx(
-                  'px-2 py-0.5 rounded-[4px] border font-mono text-[10px] font-semibold uppercase tracking-wider',
-                  isVerifiedDevnet
-                    ? 'bg-[#3DF5B8]/12 border-[#3DF5B8]/35 text-[#3DF5B8]'
-                    : 'bg-white/[0.06] border-white/[0.12] text-[#CBD5E1]'
+                  'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] border font-mono text-[10px] font-semibold uppercase tracking-wider',
+                  isSettlingOnChain
+                    ? 'bg-[#00E5FF]/12 border-[#00E5FF]/40 text-[#7CF3FF]'
+                    : isVerifiedDevnet
+                      ? 'bg-[#3DF5B8]/12 border-[#3DF5B8]/35 text-[#3DF5B8]'
+                      : 'bg-white/[0.06] border-white/[0.12] text-[#CBD5E1]'
                 )}
               >
-                {isVerifiedDevnet ? 'DEVNET SETTLED' : 'SIM SETTLED'}
+                {isSettlingOnChain && (
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" strokeWidth={2.2} />
+                )}
+                {isSettlingOnChain
+                  ? 'SETTLING ON DEVNET...'
+                  : isVerifiedDevnet
+                    ? 'DEVNET SETTLED'
+                    : 'LOCAL SIM ROUND'}
               </span>
             </div>
 
@@ -500,77 +520,118 @@ export function CollapseModal({
             </div>
           </div>
 
-          {/* Settlement Proof Link (Real Devnet Only) */}
-          <div className="mt-4 px-3 py-2 rounded-[6px] bg-white/[0.03] border border-white/[0.07] font-mono text-[10.5px]">
-            {isVerifiedDevnet && summary.solscanUrl && summary.settlementTxSig ? (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[#9BAAC2] whitespace-nowrap">Devnet Settlement</span>
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <a
-                    href={summary.solscanUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={`Verify ${summary.settlementTxSig} on Solscan Devnet`}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#00E5FF]/[0.09] border border-[#00E5FF]/30 text-[#00E5FF] hover:text-[#C7FAFF] hover:border-[#00E5FF]/55 font-semibold tabular-nums whitespace-nowrap transition-colors"
-                  >
-                    <span>{shortHash(summary.settlementTxSig, 8, 6)}</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={2} />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopySettlementSig(summary.settlementTxSig!)}
-                    aria-label="Copy settlement transaction hash"
-                    title="Copy transaction hash"
-                    className="p-1 rounded-[4px] text-[#8FA0B9] hover:text-[#F1F5F9] hover:bg-white/[0.08] cursor-pointer shrink-0"
-                  >
-                    {copiedSig ? (
-                      <Check className="w-3 h-3 text-[#3DF5B8]" strokeWidth={2.2} />
-                    ) : (
-                      <Copy className="w-3 h-3" strokeWidth={1.8} />
-                    )}
-                  </button>
+          {/* Live Round Settlement Proof (Zero Old Reference Links!) */}
+          <div className="mt-4 px-3 py-2.5 rounded-[6px] bg-white/[0.03] border border-white/[0.07] font-mono text-[10.5px]">
+            {isSettlingOnChain ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-[#7CF3FF] font-semibold">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#00E5FF] shrink-0" strokeWidth={2.2} />
+                    <span>
+                      {summary.settlementTxSig
+                        ? 'Confirming claim_payout on Solana Devnet...'
+                        : 'Settling collapse_epoch + claim_payout on Solana Devnet...'}
+                    </span>
+                  </span>
+                </div>
+                {summary.settlementTxSig && summary.solscanUrl && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <a
+                      href={summary.solscanUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`Verify collapse_epoch (${summary.settlementTxSig}) on Solscan Devnet`}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#00E5FF]/[0.09] border border-[#00E5FF]/30 text-[#00E5FF] hover:text-[#C7FAFF] hover:border-[#00E5FF]/55 font-semibold tabular-nums whitespace-nowrap transition-colors"
+                    >
+                      <span className="text-[#9BAAC2] font-medium">collapse</span>
+                      <span>{shortHash(summary.settlementTxSig, 6, 5)}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={2} />
+                    </a>
+                  </div>
+                )}
+              </div>
+            ) : isVerifiedDevnet && summary.solscanUrl && summary.settlementTxSig ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[#3DF5B8] font-semibold whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#3DF5B8] shrink-0" />
+                    Devnet Settlement
+                  </span>
+                  {summary.onChainPayoutUsdc != null && summary.onChainPayoutUsdc > 0 && (
+                    <span className="text-[#9BAAC2] text-[10px] tabular-nums whitespace-nowrap">
+                      Claimed {fmtUsd(summary.onChainPayoutUsdc, 2)} mUSDC
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1">
+                    <a
+                      href={summary.solscanUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`Verify THIS round's collapse_epoch (${summary.settlementTxSig}) on Solscan Devnet`}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#00E5FF]/[0.09] border border-[#00E5FF]/30 text-[#00E5FF] hover:text-[#C7FAFF] hover:border-[#00E5FF]/55 font-semibold tabular-nums whitespace-nowrap transition-colors"
+                    >
+                      <span className="text-[#9BAAC2] font-medium">collapse</span>
+                      <span>{shortHash(summary.settlementTxSig, 6, 5)}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={2} />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySettlementSig(summary.settlementTxSig!)}
+                      aria-label="Copy collapse transaction hash"
+                      title="Copy collapse transaction hash"
+                      className="p-1 rounded-[4px] text-[#8FA0B9] hover:text-[#F1F5F9] hover:bg-white/[0.08] cursor-pointer shrink-0"
+                    >
+                      {copiedSig === summary.settlementTxSig ? (
+                        <Check className="w-3 h-3 text-[#3DF5B8]" strokeWidth={2.2} />
+                      ) : (
+                        <Copy className="w-3 h-3" strokeWidth={1.8} />
+                      )}
+                    </button>
+                  </div>
+
+                  {summary.claimTxSig && summary.claimSolscanUrl && (
+                    <div className="inline-flex items-center gap-1">
+                      <a
+                        href={summary.claimSolscanUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={`Verify THIS round's claim_payout (${summary.claimTxSig}) on Solscan Devnet`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#3DF5B8]/[0.1] border border-[#3DF5B8]/35 text-[#3DF5B8] hover:text-[#B8FCE6] hover:border-[#3DF5B8]/60 font-semibold tabular-nums whitespace-nowrap transition-colors"
+                      >
+                        <span className="text-[#9BAAC2] font-medium">claim</span>
+                        <span>{shortHash(summary.claimTxSig, 6, 5)}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={2} />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySettlementSig(summary.claimTxSig!)}
+                        aria-label="Copy claim transaction hash"
+                        title="Copy claim transaction hash"
+                        className="p-1 rounded-[4px] text-[#8FA0B9] hover:text-[#F1F5F9] hover:bg-white/[0.08] cursor-pointer shrink-0"
+                      >
+                        {copiedSig === summary.claimTxSig ? (
+                          <Check className="w-3 h-3 text-[#3DF5B8]" strokeWidth={2.2} />
+                        ) : (
+                          <Copy className="w-3 h-3" strokeWidth={1.8} />
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#9BAAC2] font-semibold">Local epoch settled (SIM)</span>
+                  <span className="text-[#CBD5E1] font-semibold">LOCAL SIM ROUND</span>
                   <span className="text-[#7D8DA6] text-[9.5px] whitespace-nowrap">
-                    No on-chain collapse tx this round
+                    Simulated settlement
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
-                  <span className="text-[#7D8DA6] text-[9.5px] whitespace-nowrap">
-                    Seeded Ref Epoch (not this round):
-                  </span>
-                  <a
-                    href={VERIFIED_COLLAPSE_PROOF.solscanUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={`Seeded reference Devnet collapse_epoch from proof epoch #1796671467 — not this round (${VERIFIED_COLLAPSE_PROOF.signature})`}
-                    className="inline-flex items-center gap-1 text-[#00E5FF] hover:text-[#C7FAFF] tabular-nums whitespace-nowrap transition-colors"
-                  >
-                    <span className="text-[#8FA0B9]">collapse</span>
-                    <span className="font-semibold">
-                      {shortHash(VERIFIED_COLLAPSE_PROOF.signature, 6, 5)}
-                    </span>
-                    <ExternalLink className="w-2.5 h-2.5 shrink-0" strokeWidth={2} />
-                  </a>
-                  <span className="text-white/20">·</span>
-                  <a
-                    href={VERIFIED_CLAIM_PROOF.solscanUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={`Seeded reference Devnet claim_payout from proof epoch #1796671467 — not this round (${VERIFIED_CLAIM_PROOF.signature})`}
-                    className="inline-flex items-center gap-1 text-[#3DF5B8] hover:text-[#B8FCE6] tabular-nums whitespace-nowrap transition-colors"
-                  >
-                    <span className="text-[#8FA0B9]">claim</span>
-                    <span className="font-semibold">
-                      {shortHash(VERIFIED_CLAIM_PROOF.signature, 6, 5)}
-                    </span>
-                    <ExternalLink className="w-2.5 h-2.5 shrink-0" strokeWidth={2} />
-                  </a>
-                </div>
+                <p className="text-[10px] text-[#8FA0B9] leading-snug">
+                  Fund ≥0.015 Devnet SOL for on-chain round settlement
+                </p>
               </div>
             )}
           </div>

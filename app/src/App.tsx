@@ -53,7 +53,8 @@ function SchismCockpit() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Preserve the settled epoch summary after modal dismissal so users can reopen it anytime
+  // Preserve the settled epoch summary after modal dismissal so users can reopen it anytime,
+  // and keep it live-synced if Devnet collapse_epoch / claim_payout confirms while dismissed.
   useEffect(() => {
     if (state.collapseSummary) {
       setSavedCollapseSummary(state.collapseSummary);
@@ -63,6 +64,46 @@ function SchismCockpit() {
       setSummaryReopened(false);
     }
   }, [state.collapseSummary, state.phase]);
+
+  useEffect(() => {
+    if (state.phase !== 'SETTLED' || state.collapseSummary || !savedCollapseSummary) return;
+    const collapseTx = state.txReceipts.find(
+      (r) =>
+        !r.fromPriorSession &&
+        r.mode === 'devnet' &&
+        r.status === 'confirmed' &&
+        r.epochNumber === savedCollapseSummary.epochNumber &&
+        r.actionKind === 'collapse' &&
+        Boolean(r.signature)
+    );
+    const claimTx = state.txReceipts.find(
+      (r) =>
+        !r.fromPriorSession &&
+        r.mode === 'devnet' &&
+        r.status === 'confirmed' &&
+        r.epochNumber === savedCollapseSummary.epochNumber &&
+        r.actionKind === 'claim' &&
+        Boolean(r.signature)
+    );
+    if (
+      (collapseTx && collapseTx.signature !== savedCollapseSummary.settlementTxSig) ||
+      (claimTx && claimTx.signature !== savedCollapseSummary.claimTxSig)
+    ) {
+      setSavedCollapseSummary((prev) =>
+        prev
+          ? {
+              ...prev,
+              mode: collapseTx ? 'devnet' : prev.mode,
+              settlingOnChain: Boolean(collapseTx && !claimTx && prev.settlingOnChain),
+              settlementTxSig: collapseTx?.signature ?? prev.settlementTxSig,
+              solscanUrl: collapseTx?.solscanUrl ?? prev.solscanUrl,
+              claimTxSig: claimTx?.signature ?? prev.claimTxSig,
+              claimSolscanUrl: claimTx?.solscanUrl ?? prev.claimSolscanUrl,
+            }
+          : prev
+      );
+    }
+  }, [state.phase, state.collapseSummary, state.txReceipts, savedCollapseSummary]);
 
   const activeCollapseSummary =
     state.collapseSummary ?? (state.phase === 'SETTLED' && summaryReopened ? savedCollapseSummary : null);
@@ -301,6 +342,7 @@ function SchismCockpit() {
         correlation={state.correlation}
         txReceipts={state.txReceipts}
         epochPda={state.onChain.epochPda}
+        isUserOwnedEpoch={state.onChain.isUserOwnedEpoch}
         lastPresetUsed={state.lastPresetUsed}
         splitAmount={splitAmount}
         onSplitAmountChange={setSplitAmount}

@@ -531,9 +531,9 @@ export function ProtocolDrawer({
               )}
 
               {renderAddressRow(
-                'Judging Epoch #1',
+                onChain.isUserOwnedEpoch ? 'Active Round Epoch' : 'Judging Epoch #1',
                 onChain.epochPda ?? VERIFIED_JUDGING_EPOCH_PDA,
-                'PDA'
+                onChain.isUserOwnedEpoch ? 'YOUR PDA' : 'PDA'
               )}
 
               {renderAddressRow(

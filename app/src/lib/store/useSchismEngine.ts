@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PublicKey } from '@solana/web3.js';
 import {
   PREDICT_MUSDC_MINT,
   PREDICT_PM_AMM_PROGRAM_ID,
@@ -58,8 +59,10 @@ import {
   raceGateProb,
 } from '../math/pmAmm';
 import {
+  MAINTENANCE_MARGIN_RATIO,
   computeAdlCappedPayout,
   computeCorrelationMetrics,
+  computeDistanceToLiqPct,
   computeEntryImbalanceFeeBps,
   computeLiqPrice,
   computeLiquidationSettlement,
@@ -105,14 +108,21 @@ import {
   type DecodedPredictMarket,
 } from '../pmamm/predictAdapter';
 import {
+  DEVNET_MIN_SOL_FOR_USER_EPOCH,
+  fetchEpochState,
+  fetchOnChainTraderState,
   isSchismEpochActive,
   probeSchismEpoch,
   sendClaimPayoutTx,
   sendCloseCondPerpTx,
+  sendCollapseEpochTx,
+  sendInitEpochTx,
+  sendMergeSplitTx,
   sendMintSplitTx,
   sendOpenCondPerpTx,
   sendTeleportMarginTx,
   type DiscoveredSchismEpoch,
+  type OnChainPerpPosition,
 } from '../solana/schismClient';
 
 const LIVE_EPOCH_DURATION_SEC = 300; // matches PREDICT 300s min market duration
@@ -123,11 +133,334 @@ const PRESET_DEPLOY_RATIO = 0.7; // keeps 30% free α/ω Rift rescue reserve for
 const MAX_HISTORY_POINTS = 140;
 const MAX_KILLFEED = 40;
 const MAX_RECEIPTS = 50;
+const MAX_PERSISTED_DEVNET_TXS = 25;
 const MAX_TOASTS = 2;
+const SIM_BAL_STORAGE_PREFIX = 'schism:sim_bal:';
+const TX_LOG_STORAGE_PREFIX = 'schism:txlog:';
+const ACTIVE_EPOCH_STORAGE_PREFIX = 'schism:active_epoch:';
+const DEVNET_MIN_SOL_GAS = 0.002;
 const COLLAPSE_ANIM_MS = 2200;
 const HOLD_SIPHON_INTERVAL_MS = 165;
 const TICK_MS = 65;
 const UI_COMMIT_MS = 160;
+
+interface PersistedActiveEpoch {
+  epochPda: string;
+  gateKind: EventGateKind;
+  feedMode: FeedMode;
+  savedAtMs: number;
+}
+
+function loadPersistedActiveEpoch(pubkey: string | null): PersistedActiveEpoch | null {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(`${ACTIVE_EPOCH_STORAGE_PREFIX}${pubkey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedActiveEpoch>;
+    if (!parsed || typeof parsed.epochPda !== 'string' || parsed.epochPda.length < 32) {
+      return null;
+    }
+    return {
+      epochPda: parsed.epochPda,
+      gateKind: parsed.gateKind === 'SOL_ETH_RACE' ? 'SOL_ETH_RACE' : 'BTC_STRIKE',
+      feedMode: parsed.feedMode === 'TURBO_SIM' ? 'TURBO_SIM' : 'LIVE',
+      savedAtMs: typeof parsed.savedAtMs === 'number' ? parsed.savedAtMs : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedActiveEpoch(pubkey: string | null, data: PersistedActiveEpoch): void {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(`${ACTIVE_EPOCH_STORAGE_PREFIX}${pubkey}`, JSON.stringify(data));
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
+
+function clearPersistedActiveEpoch(pubkey: string | null): void {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.removeItem(`${ACTIVE_EPOCH_STORAGE_PREFIX}${pubkey}`);
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
+
+interface UserEpochSeedPlan {
+  houseUsdc: number;
+  poolUsdc: number;
+  totalSeedUsdc: number;
+  onChainSplitUsdc: number;
+}
+
+function computeUserEpochSeedPlan(
+  mUsdcBalance: number,
+  splitAmountUsdc: number,
+  feedMode: FeedMode
+): UserEpochSeedPlan | null {
+  const split = Math.max(0, splitAmountUsdc);
+  if (mUsdcBalance >= split + 50) {
+    return { houseUsdc: 25, poolUsdc: 25, totalSeedUsdc: 50, onChainSplitUsdc: split };
+  }
+  if (mUsdcBalance >= split + 20) {
+    return { houseUsdc: 10, poolUsdc: 10, totalSeedUsdc: 20, onChainSplitUsdc: split };
+  }
+  if (mUsdcBalance >= split + 10) {
+    return { houseUsdc: 5, poolUsdc: 5, totalSeedUsdc: 10, onChainSplitUsdc: split };
+  }
+  // In TURBO_SIM, even if local demo split is $100 and on-chain mUSDC has run down to $15..$109,
+  // still run a real user-owned Devnet round scaled to available mUSDC!
+  if (feedMode === 'TURBO_SIM' && mUsdcBalance >= 15) {
+    const scaledSplit = Math.max(5, Math.min(split || 25, Math.floor(mUsdcBalance - 10)));
+    return { houseUsdc: 5, poolUsdc: 5, totalSeedUsdc: 10, onChainSplitUsdc: scaledSplit };
+  }
+  return null;
+}
+
+function isLiveOnChainBalanceActive(
+  feedMode: FeedMode,
+  wallet: Pick<WalletState, 'isDevnetReady' | 'solBalance'>
+): boolean {
+  return feedMode === 'LIVE' && (wallet.isDevnetReady || wallet.solBalance >= DEVNET_MIN_SOL_GAS);
+}
+
+function computeActiveUsdcBalance(
+  feedMode: FeedMode,
+  wallet: Pick<WalletState, 'isDevnetReady' | 'solBalance' | 'mUsdcBalance' | 'simUsdcBalance'>
+): number {
+  const raw = isLiveOnChainBalanceActive(feedMode, wallet)
+    ? wallet.mUsdcBalance
+    : wallet.simUsdcBalance;
+  return Math.max(0, +(Number.isFinite(raw) ? raw : 0).toFixed(2));
+}
+
+function loadPersistedSimBalance(pubkey: string | null): number {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) {
+    return INITIAL_SIM_USDC;
+  }
+  try {
+    const raw = window.localStorage.getItem(`${SIM_BAL_STORAGE_PREFIX}${pubkey}`);
+    if (raw == null) return INITIAL_SIM_USDC;
+    const parsed = Number.parseFloat(raw);
+    return Number.isFinite(parsed) && parsed >= 0 ? +parsed.toFixed(2) : INITIAL_SIM_USDC;
+  } catch {
+    return INITIAL_SIM_USDC;
+  }
+}
+
+function savePersistedSimBalance(pubkey: string | null, bal: number): void {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) return;
+  if (!Number.isFinite(bal) || bal < 0) return;
+  try {
+    window.localStorage.setItem(`${SIM_BAL_STORAGE_PREFIX}${pubkey}`, bal.toFixed(2));
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
+
+function loadPersistedDevnetReceipts(pubkey: string | null): TxReceipt[] {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(`${TX_LOG_STORAGE_PREFIX}${pubkey}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: TxReceipt[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Partial<TxReceipt>;
+      if (
+        typeof rec.signature !== 'string' ||
+        rec.signature.length < 16 ||
+        typeof rec.label !== 'string' ||
+        seen.has(rec.signature)
+      ) {
+        continue;
+      }
+      seen.add(rec.signature);
+      out.push({
+        id: typeof rec.id === 'string' && rec.id ? rec.id : `hist-${rec.signature.slice(0, 12)}`,
+        label: rec.label,
+        detail: typeof rec.detail === 'string' ? rec.detail : '',
+        signature: rec.signature,
+        mode: 'devnet',
+        status: 'confirmed',
+        solscanUrl:
+          typeof rec.solscanUrl === 'string' && rec.solscanUrl
+            ? rec.solscanUrl
+            : solscanTxUrl(rec.signature),
+        timestamp: typeof rec.timestamp === 'number' && Number.isFinite(rec.timestamp)
+          ? rec.timestamp
+          : Date.now(),
+        // Mark historical prior-session receipts with epochNumber: 0 and fromPriorSession: true
+        // so CollapseModal never mislabels a prior-session tx as current-round DEVNET SETTLED.
+        epochNumber: 0,
+        fromPriorSession: true,
+        actionKind: rec.actionKind,
+        world: rec.world,
+        program: rec.program,
+      });
+      if (out.length >= MAX_PERSISTED_DEVNET_TXS) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function savePersistedDevnetReceipts(pubkey: string | null, receipts: TxReceipt[]): void {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const seen = new Set<string>();
+    const confirmed: TxReceipt[] = [];
+    for (const r of receipts) {
+      if (r.mode !== 'devnet' || r.status !== 'confirmed' || !r.signature) continue;
+      if (seen.has(r.signature)) continue;
+      seen.add(r.signature);
+      confirmed.push({
+        id: r.id,
+        label: r.label,
+        detail: r.detail,
+        signature: r.signature,
+        mode: 'devnet',
+        status: 'confirmed',
+        solscanUrl: r.solscanUrl ?? solscanTxUrl(r.signature),
+        timestamp: r.timestamp,
+        epochNumber: r.epochNumber,
+        actionKind: r.actionKind,
+        world: r.world,
+        program: r.program,
+      });
+      if (confirmed.length >= MAX_PERSISTED_DEVNET_TXS) break;
+    }
+    window.localStorage.setItem(`${TX_LOG_STORAGE_PREFIX}${pubkey}`, JSON.stringify(confirmed));
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
+
+function hydrateOnChainPerpPosition(
+  world: WorldId,
+  raw: OnChainPerpPosition | null,
+  markPrice: number,
+  otherWorldProb: number,
+  nowMs: number
+): PerpPosition | null {
+  if (!raw || !raw.side || raw.marginUsdc <= 0 || raw.entryPriceUsd <= 0) return null;
+  if (!raw.active && !raw.liquidated) return null;
+
+  const side = raw.side;
+  const entryPrice = raw.entryPriceUsd;
+  const margin = raw.marginUsdc;
+  const notional =
+    raw.sizeNotionalUsdc > 0
+      ? raw.sizeNotionalUsdc
+      : margin * Math.max(1, raw.leverage || 1);
+  const rawLev = raw.leverage > 0 ? raw.leverage : notional / Math.max(0.01, margin);
+  const leverage = Math.max(
+    1,
+    Math.min(
+      50,
+      Math.abs(rawLev - Math.round(rawLev)) < 0.05 ? Math.round(rawLev) : +rawLev.toFixed(1)
+    )
+  );
+  const sizeSol = notional / Math.max(0.01, entryPrice);
+  const maintenanceMargin = Math.min(notional * MAINTENANCE_MARGIN_RATIO, margin * 0.65);
+  const liqPrice =
+    raw.liqPriceUsd > 0
+      ? raw.liqPriceUsd
+      : computeLiqPrice(side, entryPrice, margin, sizeSol, 0);
+  const safeMark = markPrice > 0 ? markPrice : entryPrice;
+  const dir = side === 'LONG' ? 1 : -1;
+  const unrealizedPnl = raw.liquidated ? -margin : dir * sizeSol * (safeMark - entryPrice);
+  const rawEquity = margin + unrealizedPnl;
+  const equity = raw.liquidated ? 0 : Math.max(0, rawEquity);
+  const pnlPct = raw.liquidated
+    ? -100
+    : margin > 0
+      ? ((rawEquity - margin) / margin) * 100
+      : 0;
+  const distanceToLiqPct = raw.liquidated
+    ? 0
+    : computeDistanceToLiqPct(side, safeMark, liqPrice);
+
+  return {
+    id: `onchain-${world.toLowerCase()}-${Math.round(entryPrice * 1e6)}`,
+    world,
+    side,
+    leverage,
+    margin,
+    notional,
+    sizeSol,
+    entryPrice,
+    markPrice: safeMark,
+    liqPrice,
+    equity,
+    unrealizedPnl,
+    pnlPct,
+    fundingPaid: 0,
+    maintenanceMargin,
+    distanceToLiqPct,
+    liquidated: raw.liquidated,
+    liquidatedAtMs: raw.liquidated ? nowMs : undefined,
+    liquidatedPrice: raw.liquidated ? liqPrice : undefined,
+    openedAtMs: nowMs,
+    isZeroRealLossLikely: raw.liquidated && otherWorldProb >= 0.5,
+    rescuedMarginAdded: raw.rescuedMarginUsdc,
+  };
+}
+
+function inferPresetFromPositions(
+  alphaPos: PerpPosition | null,
+  omegaPos: PerpPosition | null
+): PresetStrategy | null {
+  if (!alphaPos || !omegaPos) return null;
+  for (const key of Object.keys(PRESET_STRATEGIES) as PresetStrategy[]) {
+    const cfg = PRESET_STRATEGIES[key];
+    if (
+      alphaPos.side === cfg.alpha.side &&
+      omegaPos.side === cfg.omega.side &&
+      Math.round(alphaPos.leverage) === cfg.alpha.leverage &&
+      Math.round(omegaPos.leverage) === cfg.omega.leverage
+    ) {
+      return key;
+    }
+  }
+  return null;
+}
+
+function syncLedgerForUserClaims(
+  ledger: SolvencyLedger,
+  prevAlpha: WorldState,
+  prevOmega: WorldState,
+  nextAlphaFree: number,
+  nextAlphaPos: PerpPosition | null,
+  nextOmegaFree: number,
+  nextOmegaPos: PerpPosition | null
+): number {
+  const prevAlphaClaim =
+    prevAlpha.freeMargin +
+    (prevAlpha.userPos && !prevAlpha.userPos.liquidated ? prevAlpha.userPos.margin : 0);
+  const prevOmegaClaim =
+    prevOmega.freeMargin +
+    (prevOmega.userPos && !prevOmega.userPos.liquidated ? prevOmega.userPos.margin : 0);
+  const prevMax = Math.max(prevAlphaClaim, prevOmegaClaim);
+
+  const nextAlphaClaim =
+    nextAlphaFree + (nextAlphaPos && !nextAlphaPos.liquidated ? nextAlphaPos.margin : 0);
+  const nextOmegaClaim =
+    nextOmegaFree + (nextOmegaPos && !nextOmegaPos.liquidated ? nextOmegaPos.margin : 0);
+  const nextMax = Math.max(nextAlphaClaim, nextOmegaClaim);
+
+  ledger.totalSplitUsdc += nextMax - prevMax;
+  ledger.extAlpha += (nextMax - nextAlphaClaim) - (prevMax - prevAlphaClaim);
+  ledger.extOmega += (nextMax - nextOmegaClaim) - (prevMax - prevOmegaClaim);
+  return +nextMax.toFixed(2);
+}
 
 let idSeq = 1;
 function makeId(prefix: string): string {
@@ -383,6 +716,16 @@ function createInitialLedger(
   };
 }
 
+interface RoundSettlementTracker {
+  epochNumber: number;
+  status: 'idle' | 'settling' | 'settled' | 'failed';
+  epochPda?: string;
+  collapseSig?: string;
+  claimSig?: string;
+  onChainPayoutUsdc?: number;
+  error?: string;
+}
+
 interface InternalEngine {
   state: SchismEngineState;
   ledger: SolvencyLedger;
@@ -390,6 +733,8 @@ interface InternalEngine {
   simSeed: number;
   lastLivePythBtcMs: number;
   pythReanchoredOnce: boolean;
+  rehydratedFromChain: boolean;
+  traderHydrateSeq: number;
   collapseStartMs: number | null;
   lastTickMs: number;
   lastNpcActionMs: number;
@@ -405,7 +750,14 @@ interface InternalEngine {
   lastPredictMirrorMs: number;
   predictMarkets: DecodedPredictMarket[];
   activePredictDecoded: DecodedPredictMarket | null;
+  /** Shared fallback Judging Epoch #1 discovered from Devnet */
   discoveredEpoch: DiscoveredSchismEpoch | null;
+  /** Current round's user-owned Devnet EpochState PDA (`authority === connected wallet`) */
+  roundEpoch: DiscoveredSchismEpoch | null;
+  roundEpochNumber: number;
+  roundEpochPromise: Promise<DiscoveredSchismEpoch | null> | null;
+  roundHasOnChainTrader: boolean;
+  roundSettlement: RoundSettlementTracker;
   walletSigner: WalletSigner | null;
   burnerSigner: WalletSigner | null;
   schismTxQueue: Promise<void>;
@@ -638,6 +990,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       schismProgramId: SCHISM_DEPLOYMENT.programId,
       schismDeployed: false,
       epochPda: null,
+      isUserOwnedEpoch: false,
       predictProgramId: PREDICT_PM_AMM_PROGRAM_ID,
       mUsdcMint: PREDICT_MUSDC_MINT,
       activePredictMarket: null,
@@ -675,6 +1028,8 @@ export function useSchismEngine(): UseSchismEngineReturn {
       simSeed: 42,
       lastLivePythBtcMs: 0,
       pythReanchoredOnce: false,
+      rehydratedFromChain: false,
+      traderHydrateSeq: 0,
       collapseStartMs: null,
       lastTickMs: nowMs,
       lastNpcActionMs: nowMs,
@@ -691,6 +1046,11 @@ export function useSchismEngine(): UseSchismEngineReturn {
       predictMarkets: [],
       activePredictDecoded: null,
       discoveredEpoch: null,
+      roundEpoch: null,
+      roundEpochNumber: 1,
+      roundEpochPromise: null,
+      roundHasOnChainTrader: false,
+      roundSettlement: { epochNumber: 1, status: 'idle' },
       walletSigner: null,
       burnerSigner: null,
       schismTxQueue: Promise.resolve(),
@@ -794,6 +1154,9 @@ export function useSchismEngine(): UseSchismEngineReturn {
           confirmedDevnetTxCount,
         },
       };
+      if (stampedReceipt.mode === 'devnet' && stampedReceipt.status === 'confirmed') {
+        savePersistedDevnetReceipts(eng.state.wallet.publicKey, txReceipts);
+      }
       if (showToast) {
         scheduleToastDismiss(receipt.id, receipt.mode === 'devnet' ? 7500 : 3800);
       }
@@ -826,6 +1189,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
         },
       };
       if (becameConfirmedDevnet) {
+        savePersistedDevnetReceipts(eng.state.wallet.publicKey, txReceipts);
         scheduleToastDismiss(id, 8500);
       }
       commitUi();
@@ -837,21 +1201,31 @@ export function useSchismEngine(): UseSchismEngineReturn {
     const eng = engineRef.current!;
     const signer = eng.walletSigner;
     if (!signer) return;
+    const targetPk = signer.publicKey.toBase58();
     try {
       const conn = getDevnetConnection();
       const { sol, mUsdc, latencyMs } = await fetchDevnetBalances(conn, signer.publicKey);
-      const isDevnetReady = sol >= 0.002;
-      eng.state = {
-        ...eng.state,
-        wallet: {
-          ...eng.state.wallet,
+      const cur = engineRef.current;
+      if (!cur || cur.walletSigner?.publicKey.toBase58() !== targetPk) return;
+      const isDevnetReady = sol >= DEVNET_MIN_SOL_GAS;
+      const nextWallet: WalletState = {
+        ...cur.state.wallet,
+        solBalance: sol,
+        mUsdcBalance: mUsdc,
+        isDevnetReady,
+        activeUsdcBalance: computeActiveUsdcBalance(cur.state.feedMode, {
+          isDevnetReady,
           solBalance: sol,
           mUsdcBalance: mUsdc,
-          isDevnetReady,
-          lastBalanceSyncMs: Date.now(),
-        },
+          simUsdcBalance: cur.state.wallet.simUsdcBalance,
+        }),
+        lastBalanceSyncMs: Date.now(),
+      };
+      cur.state = {
+        ...cur.state,
+        wallet: nextWallet,
         onChain: {
-          ...eng.state.onChain,
+          ...cur.state.onChain,
           rpcLatencyMs: latencyMs,
         },
       };
@@ -860,6 +1234,218 @@ export function useSchismEngine(): UseSchismEngineReturn {
       // leave last known balance cleanly
     }
   }, [commitUi]);
+
+  const rehydrateOnChainTraderState = useCallback(
+    async (opts: { force?: boolean; epochOverride?: DiscoveredSchismEpoch | null } = {}) => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      const signer = eng.walletSigner;
+      if (!signer || eng.state.feedMode !== 'LIVE') return;
+
+      const targetPk = signer.publicKey.toBase58();
+      const seq = ++eng.traderHydrateSeq;
+      const conn = getDevnetConnection();
+
+      // Prefer user's active persisted round epoch PDA over shared Judging Epoch #1
+      let epoch: DiscoveredSchismEpoch | null = opts.epochOverride ?? null;
+      let isUserOwned = Boolean(epoch && epoch.authority.equals(signer.publicKey));
+      if (!epoch) {
+        if (eng.roundEpoch && eng.roundEpoch.authority.equals(signer.publicKey) && isSchismEpochActive(eng.roundEpoch)) {
+          epoch = eng.roundEpoch;
+          isUserOwned = true;
+        } else {
+          const persisted = loadPersistedActiveEpoch(targetPk);
+          if (persisted) {
+            try {
+              const fetched = await fetchEpochState(conn, new PublicKey(persisted.epochPda));
+              if (fetched && fetched.authority.equals(signer.publicKey) && isSchismEpochActive(fetched)) {
+                epoch = fetched;
+                isUserOwned = true;
+              } else {
+                clearPersistedActiveEpoch(targetPk);
+              }
+            } catch {
+              clearPersistedActiveEpoch(targetPk);
+            }
+          }
+          if (!epoch && isSchismEpochActive(eng.discoveredEpoch)) {
+            epoch = eng.discoveredEpoch;
+            isUserOwned = Boolean(epoch.authority.equals(signer.publicKey));
+          }
+        }
+      }
+
+      if (!isSchismEpochActive(epoch)) return;
+
+      try {
+        const trader = await fetchOnChainTraderState(conn, epoch.epochPda, signer.publicKey);
+        const cur = engineRef.current;
+        if (
+          !cur ||
+          cur.traderHydrateSeq !== seq ||
+          cur.walletSigner?.publicKey.toBase58() !== targetPk ||
+          cur.state.feedMode !== 'LIVE' ||
+          cur.state.phase !== 'LIVE'
+        ) {
+          return;
+        }
+        const s = cur.state;
+
+        // Always attach the live user-owned epoch PDA cleanly if restored from localStorage
+        if (isUserOwned) {
+          cur.roundEpoch = epoch;
+          cur.roundEpochNumber = s.epochNumber;
+          cur.roundEpochPromise = Promise.resolve(epoch);
+          cur.roundHasOnChainTrader = trader.exists && !trader.claimed;
+        }
+
+        const hasLocalPosition = Boolean(
+          s.alpha.userPos || s.omega.userPos || s.alpha.freeMargin > 0 || s.omega.freeMargin > 0
+        );
+        if (!opts.force && hasLocalPosition) {
+          if (isUserOwned) {
+            cur.state = {
+              ...s,
+              onChain: {
+                ...s.onChain,
+                schismDeployed: true,
+                epochPda: epoch.epochPda.toBase58(),
+                isUserOwnedEpoch: true,
+              },
+            };
+            commitUi();
+          }
+          return;
+        }
+        if (!trader.exists || trader.claimed) {
+          if (isUserOwned) {
+            const nowMs = Date.now();
+            const remSec = Math.max(2, epoch.endTs - Math.floor(nowMs / 1000));
+            cur.state = {
+              ...s,
+              epochEndMs: epoch.endTs * 1000,
+              timeRemainingSec: remSec,
+              onChain: {
+                ...s.onChain,
+                schismDeployed: true,
+                epochPda: epoch.epochPda.toBase58(),
+                isUserOwnedEpoch: true,
+              },
+            };
+            commitUi(nowMs);
+          }
+          return;
+        }
+
+        const nowMs = Date.now();
+        const hasLiveOracle = s.oracle.liveAnchor.source !== 'seed';
+        const fallbackEntryMark =
+          trader.posAlpha?.entryPriceUsd ?? trader.posOmega?.entryPriceUsd ?? s.oracle.sol;
+        const markSol = hasLiveOracle ? s.oracle.sol : fallbackEntryMark;
+
+        const nextAlphaFree = +trader.freeAlphaUsdc.toFixed(4);
+        const nextOmegaFree = +trader.freeOmegaUsdc.toFixed(4);
+        const nextAlphaPos = hydrateOnChainPerpPosition(
+          'ALPHA',
+          trader.posAlpha,
+          markSol,
+          s.rift.pOmega,
+          nowMs
+        );
+        const nextOmegaPos = hydrateOnChainPerpPosition(
+          'OMEGA',
+          trader.posOmega,
+          markSol,
+          s.rift.pAlpha,
+          nowMs
+        );
+        const hasAnyOnChain = Boolean(
+          nextAlphaPos || nextOmegaPos || nextAlphaFree >= 0.01 || nextOmegaFree >= 0.01
+        );
+        if (!hasAnyOnChain && !opts.force) {
+          return;
+        }
+
+        const inferredSplit = syncLedgerForUserClaims(
+          cur.ledger,
+          s.alpha,
+          s.omega,
+          nextAlphaFree,
+          nextAlphaPos,
+          nextOmegaFree,
+          nextOmegaPos
+        );
+        const nextGateKind: EventGateKind = epoch.eventKind === 1 ? 'SOL_ETH_RACE' : 'BTC_STRIKE';
+        const nextStrike =
+          isUserOwned && nextGateKind === 'BTC_STRIKE' && epoch.strikePriceUsd > 10
+            ? epoch.strikePriceUsd
+            : s.strikePrice;
+        const nextAlpha = recomputeWorldDerived(
+          {
+            ...s.alpha,
+            conditionLabel: formatConditionLabel(nextGateKind, 'ALPHA', nextStrike),
+            freeMargin: nextAlphaFree,
+            userPos: nextAlphaPos,
+          },
+          s.oracle.solStart,
+          markSol,
+          s.rift.pOmega
+        );
+        const nextOmega = recomputeWorldDerived(
+          {
+            ...s.omega,
+            conditionLabel: formatConditionLabel(nextGateKind, 'OMEGA', nextStrike),
+            freeMargin: nextOmegaFree,
+            userPos: nextOmegaPos,
+          },
+          s.oracle.solStart,
+          markSol,
+          s.rift.pAlpha
+        );
+        const correlation = computeCorrelationMetrics(nextAlpha, nextOmega);
+        const solvency = computeSolvencyProof({
+          totalSplitUsdc: cur.ledger.totalSplitUsdc,
+          userSplitUsdc: inferredSplit,
+          npcSplitUsdc: cur.ledger.npcSplitUsdc,
+          extAlpha: cur.ledger.extAlpha,
+          extOmega: cur.ledger.extOmega,
+          alpha: nextAlpha,
+          omega: nextOmega,
+          rift: s.rift,
+        });
+
+        const matchedPreset = inferPresetFromPositions(nextAlphaPos, nextOmegaPos);
+        const remSec = isUserOwned
+          ? Math.max(2, epoch.endTs - Math.floor(nowMs / 1000))
+          : s.timeRemainingSec;
+        cur.rehydratedFromChain = hasAnyOnChain;
+        cur.state = {
+          ...s,
+          gateKind: isUserOwned ? nextGateKind : s.gateKind,
+          strikePrice: nextStrike,
+          epochEndMs: isUserOwned ? epoch.endTs * 1000 : s.epochEndMs,
+          timeRemainingSec: remSec,
+          userEpochSplitUsdc: inferredSplit,
+          alpha: nextAlpha,
+          omega: nextOmega,
+          correlation,
+          solvency,
+          onChain: {
+            ...s.onChain,
+            schismDeployed: true,
+            epochPda: epoch.epochPda.toBase58(),
+            isUserOwnedEpoch: isUserOwned,
+          },
+          lastPresetUsed: matchedPreset ?? s.lastPresetUsed,
+          showQuickStart: hasAnyOnChain ? false : s.showQuickStart,
+        };
+        commitUi(nowMs);
+      } catch {
+        // leave current UI state untouched on transient RPC error
+      }
+    },
+    [commitUi]
+  );
 
   const refreshPredictMarkets = useCallback(async () => {
     const eng = engineRef.current!;
@@ -906,10 +1492,29 @@ export function useSchismEngine(): UseSchismEngineReturn {
     commitUi();
 
     const res = await requestPredictFaucetDrip(pubkey);
+    const curWallet = eng.state.wallet;
+    const optimisticSol =
+      res.status === 'funded' && (res.solDripped ?? 0) > 0
+        ? +(curWallet.solBalance + (res.solDripped ?? 0)).toFixed(6)
+        : curWallet.solBalance;
+    const optimisticMUsdc =
+      res.status === 'funded'
+        ? +(curWallet.mUsdcBalance + 1_000).toFixed(2)
+        : curWallet.mUsdcBalance;
+    const optimisticReady = curWallet.isDevnetReady || optimisticSol >= DEVNET_MIN_SOL_GAS;
     eng.state = {
       ...eng.state,
       wallet: {
-        ...eng.state.wallet,
+        ...curWallet,
+        solBalance: optimisticSol,
+        mUsdcBalance: optimisticMUsdc,
+        isDevnetReady: optimisticReady,
+        activeUsdcBalance: computeActiveUsdcBalance(eng.state.feedMode, {
+          isDevnetReady: optimisticReady,
+          solBalance: optimisticSol,
+          mUsdcBalance: optimisticMUsdc,
+          simUsdcBalance: curWallet.simUsdcBalance,
+        }),
         faucetStatus: res.status,
         faucetMessage: res.message,
       },
@@ -939,7 +1544,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
     }
   }, [addReceipt, commitUi, refreshBalances]);
 
-  /** Serialize on-chain SCHISM transactions per wallet so mint_split -> open_alpha -> open_omega -> teleport never race */
+  /** Serialize on-chain SCHISM transactions per wallet so init_epoch -> mint_split -> open_alpha -> open_omega -> teleport -> collapse -> claim never race */
   const enqueueSchismTx = useCallback((task: () => Promise<void>) => {
     const eng = engineRef.current!;
     eng.schismTxQueue = eng.schismTxQueue
@@ -947,6 +1552,489 @@ export function useSchismEngine(): UseSchismEngineReturn {
       .then(task)
       .catch(() => undefined);
   }, []);
+
+  /** Live-patch the currently displayed CollapseSummary when async Devnet settlement finishes */
+  const patchCollapseSummaryForEpoch = useCallback(
+    (epochNumber: number, patch: Partial<CollapseSummary>) => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      const curSummary = eng.state.collapseSummary;
+      if (!curSummary || curSummary.epochNumber !== epochNumber) return;
+      eng.state = {
+        ...eng.state,
+        collapseSummary: {
+          ...curSummary,
+          ...patch,
+        },
+      };
+      commitUi();
+    },
+    [commitUi]
+  );
+
+  /**
+   * Ensure the active round has a live Devnet Epoch PDA (`init_epoch` queued FIRST on `schismTxQueue`).
+   *  - If wallet has >= 0.012 Devnet SOL and enough SPL mUSDC (`seed + split`), spawns a permissionless
+   *    user-owned `EpochState` PDA (`authority = wallet.publicKey`, `is_sim_mode = true`) so the full
+   *    round (`init -> split -> open -> teleport -> collapse -> claim`) settles 100% on Devnet!
+   *  - If wallet has 0.002..0.012 SOL (or tight mUSDC), gracefully falls back to shared Judging Epoch #1.
+   *  - If wallet has < 0.002 SOL, returns `null` (local SIM).
+   */
+  const ensureRoundOnChainEpoch = useCallback(
+    (opts: {
+      splitAmountUsdc?: number;
+      allowCreate?: boolean;
+      rawMUsdcOverride?: number;
+    } = {}): {
+      promise: Promise<DiscoveredSchismEpoch | null>;
+      onChainSplitUsdc: number;
+      spawningUserEpoch: boolean;
+      willRunOnChain: boolean;
+    } => {
+      const eng = engineRef.current!;
+      const s = eng.state;
+      const signer = eng.walletSigner;
+      const targetEpochNumber = s.epochNumber;
+      const splitReq = Math.max(0, opts.splitAmountUsdc ?? 0);
+
+      if (!signer || !s.wallet.isDevnetReady) {
+        return {
+          promise: Promise.resolve(null),
+          onChainSplitUsdc: splitReq,
+          spawningUserEpoch: false,
+          willRunOnChain: false,
+        };
+      }
+
+      // Already have a live user-owned epoch for THIS round!
+      if (
+        eng.roundEpoch &&
+        eng.roundEpochNumber === targetEpochNumber &&
+        eng.roundEpoch.authority.equals(signer.publicKey) &&
+        isSchismEpochActive(eng.roundEpoch)
+      ) {
+        return {
+          promise: Promise.resolve(eng.roundEpoch),
+          onChainSplitUsdc: splitReq,
+          spawningUserEpoch: false,
+          willRunOnChain: true,
+        };
+      }
+
+      // Already spawning a user-owned epoch for THIS round — share the exact same promise!
+      if (eng.roundEpochPromise && eng.roundEpochNumber === targetEpochNumber) {
+        return {
+          promise: eng.roundEpochPromise,
+          onChainSplitUsdc: splitReq,
+          spawningUserEpoch: false,
+          willRunOnChain: true,
+        };
+      }
+
+      const availableMUsdc = opts.rawMUsdcOverride ?? s.wallet.mUsdcBalance;
+      const canSpawn =
+        opts.allowCreate !== false &&
+        s.wallet.solBalance >= DEVNET_MIN_SOL_FOR_USER_EPOCH;
+      const seedPlan = canSpawn
+        ? computeUserEpochSeedPlan(availableMUsdc, splitReq, s.feedMode)
+        : null;
+
+      if (seedPlan) {
+        const pk = signer.publicKey.toBase58();
+        const gateKind = s.gateKind;
+        const feedMode = s.feedMode;
+        const strikePriceUsd = s.strikePrice;
+        const startEventPriceAUsd =
+          gateKind === 'SOL_ETH_RACE' ? s.oracle.solStart : s.oracle.btcStart;
+        const startEventPriceBUsd = s.oracle.ethStart;
+        const durationSecs =
+          feedMode === 'TURBO_SIM'
+            ? Math.max(45, Math.ceil(s.totalDurationSec))
+            : LIVE_EPOCH_DURATION_SEC;
+
+        const txId = makeId('tx');
+        addReceipt(
+          {
+            id: txId,
+            label: 'EPOCH INIT',
+            detail: `Creating round PDA ($${seedPlan.totalSeedUsdc} seed · ${durationSecs}s)`,
+            mode: 'devnet',
+            status: 'pending',
+            timestamp: Date.now(),
+            epochNumber: targetEpochNumber,
+            actionKind: 'init_epoch',
+            program: 'schism',
+          },
+          true
+        );
+
+        let resolveEpoch!: (ep: DiscoveredSchismEpoch | null) => void;
+        const epochPromise = new Promise<DiscoveredSchismEpoch | null>((res) => {
+          resolveEpoch = res;
+        });
+        eng.roundEpochNumber = targetEpochNumber;
+        eng.roundEpochPromise = epochPromise;
+
+        enqueueSchismTx(async () => {
+          const res = await sendInitEpochTx({
+            connection: getDevnetConnection(),
+            wallet: signer,
+            gateKind,
+            strikePriceUsd,
+            startEventPriceAUsd,
+            startEventPriceBUsd,
+            durationSecs,
+            initialHouseVaultUsdc: seedPlan.houseUsdc,
+            initialPoolReserveUsdc: seedPlan.poolUsdc,
+          });
+          if (res.submitted && res.signature && res.epoch) {
+            const cur = engineRef.current;
+            if (
+              cur &&
+              cur.state.epochNumber === targetEpochNumber &&
+              cur.walletSigner?.publicKey.toBase58() === pk
+            ) {
+              cur.roundEpoch = res.epoch;
+              cur.state = {
+                ...cur.state,
+                onChain: {
+                  ...cur.state.onChain,
+                  schismDeployed: true,
+                  epochPda: res.epoch.epochPda.toBase58(),
+                  isUserOwnedEpoch: true,
+                },
+              };
+              savePersistedActiveEpoch(pk, {
+                epochPda: res.epoch.epochPda.toBase58(),
+                gateKind,
+                feedMode,
+                savedAtMs: Date.now(),
+              });
+            }
+            updateReceipt(txId, {
+              status: 'confirmed',
+              signature: res.signature,
+              solscanUrl: solscanTxUrl(res.signature),
+              detail: `PDA ${shortenAddress(res.epoch.epochPda.toBase58())} · $${seedPlan.totalSeedUsdc} seed`,
+            });
+            void refreshBalances();
+            resolveEpoch(res.epoch);
+          } else {
+            updateReceipt(txId, {
+              status: 'failed',
+              detail: `Init fallback (${res.error ? res.error.slice(0, 44) : 'shared epoch'})`,
+            });
+            const cur = engineRef.current;
+            if (cur && cur.roundEpochPromise === epochPromise) {
+              cur.roundEpochPromise = null;
+            }
+            const fallback =
+              cur && isSchismEpochActive(cur.discoveredEpoch) ? cur.discoveredEpoch : null;
+            resolveEpoch(fallback);
+          }
+        });
+
+        return {
+          promise: epochPromise,
+          onChainSplitUsdc: seedPlan.onChainSplitUsdc,
+          spawningUserEpoch: true,
+          willRunOnChain: true,
+        };
+      }
+
+      // Fallback: shared Judging Epoch #1 (0 seed cost, 0.002..0.012 SOL)
+      if (isSchismEpochActive(eng.discoveredEpoch) && availableMUsdc >= 1) {
+        return {
+          promise: Promise.resolve(eng.discoveredEpoch),
+          onChainSplitUsdc: Math.min(splitReq, availableMUsdc),
+          spawningUserEpoch: false,
+          willRunOnChain: true,
+        };
+      }
+
+      return {
+        promise: Promise.resolve(null),
+        onChainSplitUsdc: 0,
+        spawningUserEpoch: false,
+        willRunOnChain: false,
+      };
+    },
+    [addReceipt, enqueueSchismTx, refreshBalances, updateReceipt]
+  );
+
+  /** Queue real Devnet `collapse_epoch` -> `claim_payout` on the current round's user-owned Epoch PDA */
+  const settleRoundOnChain = useCallback(
+    (params: {
+      epochNumber: number;
+      winner: WorldId;
+      gateKind: EventGateKind;
+      isTurboSim: boolean;
+      finalBtc: number;
+      finalSol: number;
+      finalEth: number;
+      solStart: number;
+      ethStart: number;
+      epochPromise: Promise<DiscoveredSchismEpoch | null>;
+      signer: WalletSigner;
+    }) => {
+      const eng = engineRef.current!;
+      const pk = params.signer.publicKey.toBase58();
+      eng.roundSettlement = {
+        epochNumber: params.epochNumber,
+        status: 'settling',
+        epochPda:
+          eng.roundEpochNumber === params.epochNumber
+            ? eng.roundEpoch?.epochPda.toBase58()
+            : undefined,
+      };
+
+      enqueueSchismTx(async () => {
+        const conn = getDevnetConnection();
+        const epoch = await params.epochPromise;
+        if (!epoch || !epoch.authority.equals(params.signer.publicKey)) {
+          const cur = engineRef.current;
+          if (cur && cur.roundSettlement.epochNumber === params.epochNumber) {
+            cur.roundSettlement = { epochNumber: params.epochNumber, status: 'idle' };
+          }
+          patchCollapseSummaryForEpoch(params.epochNumber, { settlingOnChain: false });
+          return;
+        }
+
+        if (epoch.resolved) {
+          clearPersistedActiveEpoch(pk);
+          const cur = engineRef.current;
+          if (cur && cur.roundSettlement.epochNumber === params.epochNumber) {
+            cur.roundSettlement = {
+              ...cur.roundSettlement,
+              status: 'settled',
+              epochPda: epoch.epochPda.toBase58(),
+            };
+          }
+          patchCollapseSummaryForEpoch(params.epochNumber, {
+            settlingOnChain: false,
+            epochPda: epoch.epochPda.toBase58(),
+          });
+          return;
+        }
+
+        const collapseTxId = makeId('tx');
+        addReceipt(
+          {
+            id: collapseTxId,
+            label: 'EPOCH COLLAPSE',
+            detail: params.isTurboSim
+              ? `Collapsing PDA (${params.winner} wins · Turbo Sim)`
+              : `Collapsing PDA via live Pyth PriceUpdateV2`,
+            mode: 'devnet',
+            status: 'pending',
+            timestamp: Date.now(),
+            epochNumber: params.epochNumber,
+            actionKind: 'collapse',
+            world: params.winner,
+            program: 'schism',
+          },
+          true
+        );
+
+        let simEventPrice1e6: bigint | null = null;
+        let simPerpPrice1e6: bigint | null = null;
+        if (params.isTurboSim) {
+          simPerpPrice1e6 = BigInt(Math.max(1_000, Math.round(params.finalSol * 1e6)));
+          if (params.gateKind === 'SOL_ETH_RACE') {
+            const ratio =
+              (params.finalSol / Math.max(0.01, params.solStart)) /
+              (params.finalEth / Math.max(0.01, params.ethStart));
+            let ev1e6 = BigInt(Math.max(1_000, Math.round(ratio * 1_000_000)));
+            if (params.winner === 'ALPHA' && ev1e6 <= 1_000_000n) ev1e6 = 1_000_001n;
+            if (params.winner === 'OMEGA' && ev1e6 > 1_000_000n) ev1e6 = 1_000_000n;
+            simEventPrice1e6 = ev1e6;
+          } else {
+            const strike1e6 = BigInt(Math.max(1_000, Math.round(epoch.strikePriceUsd * 1e6)));
+            let ev1e6 = BigInt(Math.max(1_000, Math.round(params.finalBtc * 1e6)));
+            if (params.winner === 'ALPHA' && ev1e6 <= strike1e6) ev1e6 = strike1e6 + 1n;
+            if (params.winner === 'OMEGA' && ev1e6 > strike1e6) ev1e6 = strike1e6;
+            simEventPrice1e6 = ev1e6;
+          }
+        }
+
+        const collapseRes = await sendCollapseEpochTx({
+          connection: conn,
+          wallet: params.signer,
+          epoch,
+          simEventPrice1e6,
+          simPerpPrice1e6,
+        });
+
+        if (!collapseRes.submitted || !collapseRes.signature) {
+          const errMsg = collapseRes.error ?? 'collapse_epoch failed';
+          updateReceipt(collapseTxId, {
+            status: 'failed',
+            detail: `Collapse failed: ${errMsg.slice(0, 52)}`,
+          });
+          const cur = engineRef.current;
+          if (cur && cur.roundSettlement.epochNumber === params.epochNumber) {
+            cur.roundSettlement = {
+              epochNumber: params.epochNumber,
+              status: 'failed',
+              epochPda: epoch.epochPda.toBase58(),
+              error: errMsg,
+            };
+          }
+          patchCollapseSummaryForEpoch(params.epochNumber, {
+            settlingOnChain: false,
+            settlementError: errMsg,
+          });
+          void refreshBalances();
+          return;
+        }
+
+        epoch.resolved = true;
+        clearPersistedActiveEpoch(pk);
+        const collapseSig = collapseRes.signature;
+        const collapseUrl = solscanTxUrl(collapseSig);
+
+        updateReceipt(collapseTxId, {
+          status: 'confirmed',
+          signature: collapseSig,
+          solscanUrl: collapseUrl,
+          detail: params.isTurboSim
+            ? `Resolved ${params.winner} · SOL $${params.finalSol.toFixed(2)}`
+            : `Resolved on-chain via live Pyth PriceUpdateV2`,
+        });
+
+        const curAfterCollapse = engineRef.current;
+        if (curAfterCollapse && curAfterCollapse.roundSettlement.epochNumber === params.epochNumber) {
+          curAfterCollapse.roundSettlement = {
+            ...curAfterCollapse.roundSettlement,
+            epochPda: epoch.epochPda.toBase58(),
+            collapseSig,
+          };
+        }
+        patchCollapseSummaryForEpoch(params.epochNumber, {
+          mode: 'devnet',
+          epochPda: epoch.epochPda.toBase58(),
+          settlementTxSig: collapseSig,
+          solscanUrl: collapseUrl,
+        });
+
+        // Immediately execute `claim_payout` if the user has an unclaimed TraderAccount on this epoch!
+        const traderState = await fetchOnChainTraderState(conn, epoch.epochPda, params.signer.publicKey);
+        if (traderState.exists && !traderState.claimed) {
+          const claimTxId = makeId('tx');
+          addReceipt(
+            {
+              id: claimTxId,
+              label: 'CLAIM PAYOUT',
+              detail: `Redeeming winning ${params.winner} SPL mUSDC 1:1…`,
+              mode: 'devnet',
+              status: 'pending',
+              timestamp: Date.now(),
+              epochNumber: params.epochNumber,
+              actionKind: 'claim',
+              world: params.winner,
+              program: 'schism',
+            },
+            true
+          );
+
+          const preBal = await fetchDevnetBalances(conn, params.signer.publicKey).catch(() => null);
+          const claimRes = await sendClaimPayoutTx({
+            connection: conn,
+            wallet: params.signer,
+            epoch,
+          });
+
+          if (claimRes.submitted && claimRes.signature) {
+            const claimSig = claimRes.signature;
+            const claimUrl = solscanTxUrl(claimSig);
+            const postBal = await fetchDevnetBalances(conn, params.signer.publicKey).catch(() => null);
+            const onChainDelta =
+              preBal && postBal
+                ? Math.max(0, +(postBal.mUsdc - preBal.mUsdc).toFixed(2))
+                : undefined;
+
+            updateReceipt(claimTxId, {
+              status: 'confirmed',
+              signature: claimSig,
+              solscanUrl: claimUrl,
+              detail:
+                onChainDelta != null
+                  ? `Claimed +$${onChainDelta.toFixed(2)} SPL mUSDC (${params.winner})`
+                  : `Claimed winning SPL mUSDC 1:1 (${params.winner})`,
+            });
+
+            const curFinal = engineRef.current;
+            if (curFinal && curFinal.roundSettlement.epochNumber === params.epochNumber) {
+              curFinal.simClaimed = true;
+              curFinal.roundSettlement = {
+                epochNumber: params.epochNumber,
+                status: 'settled',
+                epochPda: epoch.epochPda.toBase58(),
+                collapseSig,
+                claimSig,
+                onChainPayoutUsdc: onChainDelta,
+              };
+            }
+            patchCollapseSummaryForEpoch(params.epochNumber, {
+              mode: 'devnet',
+              settlingOnChain: false,
+              epochPda: epoch.epochPda.toBase58(),
+              settlementTxSig: collapseSig,
+              solscanUrl: collapseUrl,
+              claimTxSig: claimSig,
+              claimSolscanUrl: claimUrl,
+              onChainPayoutUsdc: onChainDelta,
+            });
+          } else {
+            const claimErr = claimRes.error ?? 'claim_payout failed';
+            updateReceipt(claimTxId, {
+              status: 'failed',
+              detail: `Claim retryable: ${claimErr.slice(0, 48)}`,
+            });
+            const curFinal = engineRef.current;
+            if (curFinal && curFinal.roundSettlement.epochNumber === params.epochNumber) {
+              curFinal.roundSettlement = {
+                epochNumber: params.epochNumber,
+                status: 'settled',
+                epochPda: epoch.epochPda.toBase58(),
+                collapseSig,
+                error: claimErr,
+              };
+            }
+            patchCollapseSummaryForEpoch(params.epochNumber, {
+              mode: 'devnet',
+              settlingOnChain: false,
+              epochPda: epoch.epochPda.toBase58(),
+              settlementTxSig: collapseSig,
+              solscanUrl: collapseUrl,
+              settlementError: claimErr,
+            });
+          }
+        } else {
+          const curFinal = engineRef.current;
+          if (curFinal && curFinal.roundSettlement.epochNumber === params.epochNumber) {
+            curFinal.roundSettlement = {
+              epochNumber: params.epochNumber,
+              status: 'settled',
+              epochPda: epoch.epochPda.toBase58(),
+              collapseSig,
+            };
+          }
+          patchCollapseSummaryForEpoch(params.epochNumber, {
+            mode: 'devnet',
+            settlingOnChain: false,
+            epochPda: epoch.epochPda.toBase58(),
+            settlementTxSig: collapseSig,
+            solscanUrl: collapseUrl,
+          });
+        }
+
+        void refreshBalances();
+        setTimeout(() => void refreshBalances(), 1500);
+      });
+    },
+    [addReceipt, enqueueSchismTx, patchCollapseSummaryForEpoch, refreshBalances, updateReceipt]
+  );
 
   /** Background fire-and-forget PREDICT pm-AMM Devnet mirror swap (never blocks 60fps UI!) */
   const maybeMirrorPredictSwap = useCallback(
@@ -959,9 +2047,9 @@ export function useSchismEngine(): UseSchismEngineReturn {
         !eng.state.onChain.predictMirrorEnabled ||
         !signer ||
         !market ||
-        eng.state.wallet.solBalance < 0.004 ||
-        eng.state.wallet.mUsdcBalance < 1 ||
-        now - eng.lastPredictMirrorMs < 4000
+        eng.state.wallet.solBalance < 0.025 ||
+        eng.state.wallet.mUsdcBalance < 200 ||
+        now - eng.lastPredictMirrorMs < 4500
       ) {
         return;
       }
@@ -1090,6 +2178,31 @@ export function useSchismEngine(): UseSchismEngineReturn {
           pOmega: winner === 'OMEGA' ? 0.99 : 0.01,
         },
       };
+
+      // Kick off real Devnet `collapse_epoch -> claim_payout` immediately when this round has a user-owned Epoch PDA!
+      const signer = eng.walletSigner;
+      const roundEpochPromise =
+        eng.roundEpochNumber === s.epochNumber
+          ? eng.roundEpoch
+            ? Promise.resolve(eng.roundEpoch)
+            : eng.roundEpochPromise
+          : null;
+      if (signer && roundEpochPromise && s.wallet.isDevnetReady) {
+        settleRoundOnChain({
+          epochNumber: s.epochNumber,
+          winner,
+          gateKind: s.gateKind,
+          isTurboSim: s.feedMode === 'TURBO_SIM',
+          finalBtc: s.oracle.btc,
+          finalSol: s.oracle.sol,
+          finalEth: s.oracle.eth,
+          solStart: s.oracle.solStart,
+          ethStart: s.oracle.ethStart,
+          epochPromise: roundEpochPromise,
+          signer,
+        });
+      }
+
       pushCanvasEvents({
         type: 'COLLAPSE_BEGIN',
         id: makeId('collapse'),
@@ -1107,7 +2220,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       });
       commitUi(nowMs);
     },
-    [commitUi, pushCanvasEvents, pushKillfeed]
+    [commitUi, pushCanvasEvents, pushKillfeed, settleRoundOnChain]
   );
 
   /** Finalize settled summary once the 2.2s collapse animation finishes */
@@ -1146,17 +2259,33 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const ethChangePct =
         s.oracle.ethStart > 0 ? ((s.oracle.eth - s.oracle.ethStart) / s.oracle.ethStart) * 100 : 0;
 
-      // ONLY populate settlementTxSig / solscanUrl when an actual on-chain
-      // collapse_epoch or claim_payout tx confirmed for THIS exact epoch!
-      const settlementTx = s.txReceipts.find(
+      // Read live settlement status STRICTLY for THIS exact round (NEVER attach old/prior-session tx hashes!)
+      const rs =
+        eng.roundSettlement.epochNumber === s.epochNumber ? eng.roundSettlement : null;
+      const collapseTx = s.txReceipts.find(
         (r) =>
+          !r.fromPriorSession &&
           r.mode === 'devnet' &&
           r.status === 'confirmed' &&
           Boolean(r.signature) &&
           Boolean(r.solscanUrl) &&
           r.epochNumber === s.epochNumber &&
-          (r.actionKind === 'collapse' || r.actionKind === 'claim')
+          r.actionKind === 'collapse'
       );
+      const claimTx = s.txReceipts.find(
+        (r) =>
+          !r.fromPriorSession &&
+          r.mode === 'devnet' &&
+          r.status === 'confirmed' &&
+          Boolean(r.signature) &&
+          Boolean(r.solscanUrl) &&
+          r.epochNumber === s.epochNumber &&
+          r.actionKind === 'claim'
+      );
+
+      const collapseSig = rs?.collapseSig ?? collapseTx?.signature;
+      const claimSig = rs?.claimSig ?? claimTx?.signature;
+      const settlingOnChain = rs?.status === 'settling';
 
       const summary: CollapseSummary = {
         epochNumber: s.epochNumber,
@@ -1181,9 +2310,15 @@ export function useSchismEngine(): UseSchismEngineReturn {
         lvrSavedUsd: +s.rift.lvrSavedUsd.toFixed(2),
         finalFundingSpreadApr: +s.correlation.fundingSpreadApr.toFixed(1),
         finalImpliedCorr: +s.correlation.impliedCorr.toFixed(2),
-        mode: settlementTx ? 'devnet' : 'sim',
-        settlementTxSig: settlementTx?.signature,
-        solscanUrl: settlementTx?.solscanUrl,
+        mode: collapseSig ? 'devnet' : 'sim',
+        settlingOnChain,
+        settlementError: rs?.error,
+        epochPda: rs?.epochPda,
+        settlementTxSig: collapseSig,
+        solscanUrl: collapseSig ? solscanTxUrl(collapseSig) : undefined,
+        claimTxSig: claimSig,
+        claimSolscanUrl: claimSig ? solscanTxUrl(claimSig) : undefined,
+        onChainPayoutUsdc: rs?.onChainPayoutUsdc,
         timestamp: nowMs,
       };
 
@@ -1229,15 +2364,33 @@ export function useSchismEngine(): UseSchismEngineReturn {
       eng.demoAutoRescueDone = false;
       eng.userDeadWorldLiqMargin = 0;
 
+      const prevUsedLiveBalance = isLiveOnChainBalanceActive(prev.feedMode, prev.wallet);
       let nextSimBalance = prev.wallet.simUsdcBalance;
-      if (opts.creditPayout && prev.collapseSummary && !eng.simClaimed) {
-        nextSimBalance = +(nextSimBalance + prev.collapseSummary.totalPayoutUsdc).toFixed(2);
-      } else if (!opts.creditPayout && prev.phase === 'LIVE' && prev.userEpochSplitUsdc > 0) {
-        // On mid-epoch reset / scenario switch, restore split demo collateral so judge never runs dry!
-        nextSimBalance = +(nextSimBalance + prev.userEpochSplitUsdc).toFixed(2);
+      if (!prevUsedLiveBalance) {
+        if (opts.creditPayout && prev.collapseSummary && !eng.simClaimed) {
+          nextSimBalance = +(nextSimBalance + prev.collapseSummary.totalPayoutUsdc).toFixed(2);
+        } else if (!opts.creditPayout && prev.phase === 'LIVE' && prev.userEpochSplitUsdc > 0) {
+          // On mid-epoch reset / scenario switch, restore split demo collateral so judge never runs dry!
+          nextSimBalance = +(nextSimBalance + prev.userEpochSplitUsdc).toFixed(2);
+        }
+        if (nextSimBalance < 50) nextSimBalance = INITIAL_SIM_USDC;
+        if (nextSimBalance !== prev.wallet.simUsdcBalance) {
+          savePersistedSimBalance(prev.wallet.publicKey, nextSimBalance);
+        }
       }
-      if (nextSimBalance < 50) nextSimBalance = INITIAL_SIM_USDC;
       eng.simClaimed = false;
+      eng.rehydratedFromChain = false;
+
+      const nextEpochNumber = opts.incrementEpoch ? prev.epochNumber + 1 : prev.epochNumber;
+      // Clear current round's user-owned PDA tracking when starting a fresh round
+      if (opts.incrementEpoch || opts.demoActive || prev.phase === 'SETTLED') {
+        clearPersistedActiveEpoch(prev.wallet.publicKey);
+      }
+      eng.roundEpoch = null;
+      eng.roundEpochNumber = nextEpochNumber;
+      eng.roundEpochPromise = null;
+      eng.roundHasOnChainTrader = false;
+      eng.roundSettlement = { epochNumber: nextEpochNumber, status: 'idle' };
 
       const feedMode = opts.feedMode ?? prev.feedMode;
       const scenarioId = opts.scenarioId ?? prev.scenarioId;
@@ -1258,18 +2411,25 @@ export function useSchismEngine(): UseSchismEngineReturn {
       eng.activePredictDecoded = selectedPredict;
       const nextOnChain: OnChainStatus = {
         ...prev.onChain,
+        epochPda: eng.discoveredEpoch?.epochPda.toBase58() ?? prev.onChain.epochPda,
+        isUserOwnedEpoch: false,
         activePredictMarket: selectedPredict ? toPredictMarketSummary(selectedPredict) : prev.onChain.activePredictMarket,
       };
 
       const nextWallet: WalletState = {
         ...prev.wallet,
         simUsdcBalance: nextSimBalance,
-        activeUsdcBalance: nextSimBalance,
+        activeUsdcBalance: computeActiveUsdcBalance(feedMode, {
+          isDevnetReady: prev.wallet.isDevnetReady,
+          solBalance: prev.wallet.solBalance,
+          mUsdcBalance: prev.wallet.mUsdcBalance,
+          simUsdcBalance: nextSimBalance,
+        }),
       };
 
       const nowMs = Date.now();
       const nextState = createInitialEpochState({
-        epochNumber: opts.incrementEpoch ? prev.epochNumber + 1 : prev.epochNumber,
+        epochNumber: nextEpochNumber,
         gateKind,
         feedMode,
         scenarioId,
@@ -1307,10 +2467,22 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const eng = engineRef.current!;
       const s = eng.state;
       if (s.phase !== 'LIVE') return;
-      const amount = Math.min(Math.max(0, +amountUsdcRaw.toFixed(2)), s.wallet.simUsdcBalance);
+      const useLiveBal = isLiveOnChainBalanceActive(s.feedMode, s.wallet);
+      const prevMUsdc = s.wallet.mUsdcBalance;
+      const spendable = computeActiveUsdcBalance(s.feedMode, s.wallet);
+      const amount = Math.min(Math.max(0, +amountUsdcRaw.toFixed(2)), spendable);
       if (amount < 1) return;
 
-      const nextSimBal = +(s.wallet.simUsdcBalance - amount).toFixed(2);
+      const nextSimBal = useLiveBal
+        ? s.wallet.simUsdcBalance
+        : Math.max(0, +(s.wallet.simUsdcBalance - amount).toFixed(2));
+      const nextMUsdcBal = useLiveBal
+        ? Math.max(0, +(prevMUsdc - amount).toFixed(2))
+        : prevMUsdc;
+      if (!useLiveBal) {
+        savePersistedSimBalance(s.wallet.publicKey, nextSimBal);
+      }
+      eng.rehydratedFromChain = false;
       eng.ledger.totalSplitUsdc += amount;
       eng.state = {
         ...s,
@@ -1318,8 +2490,9 @@ export function useSchismEngine(): UseSchismEngineReturn {
         showQuickStart: false,
         wallet: {
           ...s.wallet,
+          mUsdcBalance: nextMUsdcBal,
           simUsdcBalance: nextSimBal,
-          activeUsdcBalance: nextSimBal,
+          activeUsdcBalance: useLiveBal ? nextMUsdcBal : nextSimBal,
         },
         alpha: { ...s.alpha, freeMargin: +(s.alpha.freeMargin + amount).toFixed(4) },
         omega: { ...s.omega, freeMargin: +(s.omega.freeMargin + amount).toFixed(4) },
@@ -1342,20 +2515,21 @@ export function useSchismEngine(): UseSchismEngineReturn {
         amountUsd: amount,
       });
 
-      // Attempt real on-chain SCHISM Anchor mint_split when deployed + active + funded
+      // Auto-spawn a user-owned Devnet Epoch PDA (when >= 0.012 SOL & mUSDC >= seed+split)
+      // or fall back to Judging Epoch #1, then execute `mint_split` strictly in FIFO order!
       const signer = eng.walletSigner;
-      const epoch = eng.discoveredEpoch;
-      if (
-        signer &&
-        isSchismEpochActive(epoch) &&
-        eng.state.wallet.isDevnetReady &&
-        eng.state.wallet.mUsdcBalance >= amount
-      ) {
+      const roundPlan = ensureRoundOnChainEpoch({
+        splitAmountUsdc: amount,
+        allowCreate: true,
+        rawMUsdcOverride: prevMUsdc,
+      });
+      if (signer && roundPlan.willRunOnChain && roundPlan.onChainSplitUsdc >= 1) {
+        const splitForChain = roundPlan.onChainSplitUsdc;
         const txId = makeId('tx');
         addReceipt({
           id: txId,
           label: 'MINT SPLIT',
-          detail: `$${amount.toFixed(2)} mUSDC → α + ω`,
+          detail: `$${splitForChain.toFixed(2)} mUSDC → α + ω`,
           mode: 'devnet',
           status: 'pending',
           timestamp: nowMs,
@@ -1363,13 +2537,26 @@ export function useSchismEngine(): UseSchismEngineReturn {
           program: 'schism',
         });
         enqueueSchismTx(async () => {
+          const epoch = await roundPlan.promise;
+          if (!isSchismEpochActive(epoch)) {
+            updateReceipt(txId, {
+              mode: 'sim',
+              status: 'sim',
+              detail: `$${amount.toFixed(2)} split (SIM ledger)`,
+            });
+            if (useLiveBal) void refreshBalances();
+            return;
+          }
           const res = await sendMintSplitTx({
             connection: getDevnetConnection(),
             wallet: signer,
             epoch,
-            amountUsdc: amount,
+            amountUsdc: splitForChain,
           });
           if (res.submitted && res.signature) {
+            if (engineRef.current && engineRef.current.roundEpoch?.epochPda.equals(epoch.epochPda)) {
+              engineRef.current.roundHasOnChainTrader = true;
+            }
             updateReceipt(txId, {
               status: 'confirmed',
               signature: res.signature,
@@ -1382,6 +2569,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
               status: 'sim',
               detail: `$${amount.toFixed(2)} split (${res.error ? res.error.slice(0, 38) : 'SIM ledger'})`,
             });
+            if (useLiveBal) void refreshBalances();
           }
         });
       } else {
@@ -1406,6 +2594,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       addReceipt,
       commitUi,
       enqueueSchismTx,
+      ensureRoundOnChainEpoch,
       finalizeWorldAndMetrics,
       pushCanvasEvents,
       pushKillfeed,
@@ -1423,15 +2612,26 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const amount = +(amountUsdcRaw == null ? maxMerge : Math.min(amountUsdcRaw, maxMerge)).toFixed(2);
       if (amount < 0.5) return;
 
-      const nextSimBal = +(s.wallet.simUsdcBalance + amount).toFixed(2);
+      const useLiveBal = isLiveOnChainBalanceActive(s.feedMode, s.wallet);
+      const nextSimBal = useLiveBal
+        ? s.wallet.simUsdcBalance
+        : +(s.wallet.simUsdcBalance + amount).toFixed(2);
+      const nextMUsdcBal = useLiveBal
+        ? +(s.wallet.mUsdcBalance + amount).toFixed(2)
+        : s.wallet.mUsdcBalance;
+      if (!useLiveBal) {
+        savePersistedSimBalance(s.wallet.publicKey, nextSimBal);
+      }
+      eng.rehydratedFromChain = false;
       eng.ledger.totalSplitUsdc = Math.max(0, eng.ledger.totalSplitUsdc - amount);
       eng.state = {
         ...s,
         userEpochSplitUsdc: Math.max(0, +(s.userEpochSplitUsdc - amount).toFixed(2)),
         wallet: {
           ...s.wallet,
+          mUsdcBalance: nextMUsdcBal,
           simUsdcBalance: nextSimBal,
-          activeUsdcBalance: nextSimBal,
+          activeUsdcBalance: useLiveBal ? nextMUsdcBal : nextSimBal,
         },
         alpha: { ...s.alpha, freeMargin: Math.max(0, +(s.alpha.freeMargin - amount).toFixed(4)) },
         omega: { ...s.omega, freeMargin: Math.max(0, +(s.omega.freeMargin - amount).toFixed(4)) },
@@ -1446,19 +2646,78 @@ export function useSchismEngine(): UseSchismEngineReturn {
         summary: `merged ${amount.toFixed(0)} α + ${amount.toFixed(0)} ω → $${amount.toFixed(0)}`,
         amountUsd: amount,
       });
-      addReceipt({
-        id: makeId('tx'),
-        label: 'MERGE SPLIT',
-        detail: `${amount.toFixed(2)} α + ω → $${amount.toFixed(2)} USDC`,
-        mode: 'sim',
-        status: 'sim',
-        timestamp: nowMs,
-        actionKind: 'merge',
-        program: 'schism',
-      });
+
+      const signer = eng.walletSigner;
+      const roundPlan = ensureRoundOnChainEpoch({ allowCreate: false });
+      if (signer && roundPlan.willRunOnChain) {
+        const txId = makeId('tx');
+        addReceipt({
+          id: txId,
+          label: 'MERGE SPLIT',
+          detail: `${amount.toFixed(2)} α + ω → $${amount.toFixed(2)} mUSDC`,
+          mode: 'devnet',
+          status: 'pending',
+          timestamp: nowMs,
+          actionKind: 'merge',
+          program: 'schism',
+        });
+        enqueueSchismTx(async () => {
+          const epoch = await roundPlan.promise;
+          if (!isSchismEpochActive(epoch)) {
+            updateReceipt(txId, {
+              mode: 'sim',
+              status: 'sim',
+              detail: `${amount.toFixed(2)} α + ω (SIM ledger)`,
+            });
+            if (useLiveBal) void refreshBalances();
+            return;
+          }
+          const res = await sendMergeSplitTx({
+            connection: getDevnetConnection(),
+            wallet: signer,
+            epoch,
+            amountUsdc: amount,
+          });
+          if (res.submitted && res.signature) {
+            updateReceipt(txId, {
+              status: 'confirmed',
+              signature: res.signature,
+              solscanUrl: solscanTxUrl(res.signature),
+            });
+            void refreshBalances();
+          } else {
+            updateReceipt(txId, {
+              mode: 'sim',
+              status: 'sim',
+              detail: `${amount.toFixed(2)} α + ω (${res.error ? res.error.slice(0, 38) : 'SIM ledger'})`,
+            });
+            if (useLiveBal) void refreshBalances();
+          }
+        });
+      } else {
+        addReceipt({
+          id: makeId('tx'),
+          label: 'MERGE SPLIT',
+          detail: `${amount.toFixed(2)} α + ω → $${amount.toFixed(2)} USDC`,
+          mode: 'sim',
+          status: 'sim',
+          timestamp: nowMs,
+          actionKind: 'merge',
+          program: 'schism',
+        });
+      }
       commitUi(nowMs);
     },
-    [addReceipt, commitUi, finalizeWorldAndMetrics, pushKillfeed]
+    [
+      addReceipt,
+      commitUi,
+      enqueueSchismTx,
+      ensureRoundOnChainEpoch,
+      finalizeWorldAndMetrics,
+      pushKillfeed,
+      refreshBalances,
+      updateReceipt,
+    ]
   );
 
   const openPositionInternal = useCallback(
@@ -1508,6 +2767,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
         userPos: pos,
       };
 
+      eng.rehydratedFromChain = false;
       eng.state = {
         ...s,
         showQuickStart: false,
@@ -1540,10 +2800,13 @@ export function useSchismEngine(): UseSchismEngineReturn {
         leverage: lev,
       });
 
-      // Queued real SCHISM tx if deployed, active & funded (runs strictly after mint_split!)
+      // Queued real SCHISM tx against THIS round's live Epoch PDA (runs strictly after init_epoch & mint_split!)
       const signer = eng.walletSigner;
-      const epoch = eng.discoveredEpoch;
-      if (signer && isSchismEpochActive(epoch) && eng.state.wallet.isDevnetReady) {
+      const roundPlan = ensureRoundOnChainEpoch({
+        splitAmountUsdc: grossMargin,
+        allowCreate: true,
+      });
+      if (signer && roundPlan.willRunOnChain) {
         const txId = makeId('tx');
         addReceipt(
           {
@@ -1561,6 +2824,11 @@ export function useSchismEngine(): UseSchismEngineReturn {
         );
         const simPriceOpt = s.feedMode === 'TURBO_SIM' ? s.oracle.sol : undefined;
         enqueueSchismTx(async () => {
+          const epoch = await roundPlan.promise;
+          if (!isSchismEpochActive(epoch)) {
+            updateReceipt(txId, { mode: 'sim', status: 'sim' });
+            return;
+          }
           const res = await sendOpenCondPerpTx({
             connection: getDevnetConnection(),
             wallet: signer,
@@ -1572,11 +2840,15 @@ export function useSchismEngine(): UseSchismEngineReturn {
             simPriceUsd: simPriceOpt,
           });
           if (res.submitted && res.signature) {
+            if (engineRef.current && engineRef.current.roundEpoch?.epochPda.equals(epoch.epochPda)) {
+              engineRef.current.roundHasOnChainTrader = true;
+            }
             updateReceipt(txId, {
               status: 'confirmed',
               signature: res.signature,
               solscanUrl: solscanTxUrl(res.signature),
             });
+            void refreshBalances();
           } else {
             updateReceipt(txId, {
               mode: 'sim',
@@ -1600,7 +2872,16 @@ export function useSchismEngine(): UseSchismEngineReturn {
 
       return pos;
     },
-    [addReceipt, enqueueSchismTx, finalizeWorldAndMetrics, pushCanvasEvents, pushKillfeed, updateReceipt]
+    [
+      addReceipt,
+      enqueueSchismTx,
+      ensureRoundOnChainEpoch,
+      finalizeWorldAndMetrics,
+      pushCanvasEvents,
+      pushKillfeed,
+      refreshBalances,
+      updateReceipt,
+    ]
   );
 
   const openPosition = useCallback(
@@ -1608,7 +2889,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const eng = engineRef.current!;
       const target = world === 'ALPHA' ? eng.state.alpha : eng.state.omega;
       if (target.freeMargin < 2 && (!target.userPos || target.userPos.liquidated)) {
-        const autoAmt = Math.min(100, eng.state.wallet.simUsdcBalance);
+        const autoAmt = Math.min(100, eng.state.wallet.activeUsdcBalance);
         if (autoAmt >= 10) await splitReality(autoAmt);
       }
       openPositionInternal(world, side, leverage, marginUsdc, false);
@@ -1654,8 +2935,8 @@ export function useSchismEngine(): UseSchismEngineReturn {
       });
 
       const signer = eng.walletSigner;
-      const epoch = eng.discoveredEpoch;
-      if (signer && isSchismEpochActive(epoch) && eng.state.wallet.isDevnetReady) {
+      const roundPlan = ensureRoundOnChainEpoch({ allowCreate: false });
+      if (signer && roundPlan.willRunOnChain) {
         const txId = makeId('tx');
         addReceipt({
           id: txId,
@@ -1670,6 +2951,11 @@ export function useSchismEngine(): UseSchismEngineReturn {
         });
         const simPriceOpt = s.feedMode === 'TURBO_SIM' ? s.oracle.sol : undefined;
         enqueueSchismTx(async () => {
+          const epoch = await roundPlan.promise;
+          if (!isSchismEpochActive(epoch)) {
+            updateReceipt(txId, { mode: 'sim', status: 'sim' });
+            return;
+          }
           const res = await sendCloseCondPerpTx({
             connection: getDevnetConnection(),
             wallet: signer,
@@ -1702,7 +2988,15 @@ export function useSchismEngine(): UseSchismEngineReturn {
       }
       commitUi(nowMs);
     },
-    [addReceipt, commitUi, enqueueSchismTx, finalizeWorldAndMetrics, pushKillfeed, updateReceipt]
+    [
+      addReceipt,
+      commitUi,
+      enqueueSchismTx,
+      ensureRoundOnChainEpoch,
+      finalizeWorldAndMetrics,
+      pushKillfeed,
+      updateReceipt,
+    ]
   );
 
   const applyPreset = useCallback(
@@ -1715,7 +3009,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const hasAlphaCap = s.alpha.freeMargin >= 5 || (s.alpha.userPos && !s.alpha.userPos.liquidated);
       const hasOmegaCap = s.omega.freeMargin >= 5 || (s.omega.userPos && !s.omega.userPos.liquidated);
       if (!hasAlphaCap && !hasOmegaCap) {
-        const amt = Math.min(autoSplitUsdc, s.wallet.simUsdcBalance);
+        const amt = Math.min(autoSplitUsdc, s.wallet.activeUsdcBalance);
         if (amt >= 5) {
           await splitReality(amt);
         }
@@ -1723,7 +3017,9 @@ export function useSchismEngine(): UseSchismEngineReturn {
 
       const cfg = PRESET_STRATEGIES[preset];
       const liveDevnetActive = Boolean(
-        eng.walletSigner && isSchismEpochActive(eng.discoveredEpoch) && eng.state.wallet.isDevnetReady
+        eng.walletSigner &&
+          eng.state.wallet.isDevnetReady &&
+          (eng.roundEpoch || eng.roundEpochPromise || isSchismEpochActive(eng.discoveredEpoch))
       );
       openPositionInternal('ALPHA', cfg.alpha.side, cfg.alpha.leverage, undefined, !liveDevnetActive);
       openPositionInternal('OMEGA', cfg.omega.side, cfg.omega.leverage, undefined, true);
@@ -1743,7 +3039,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           program: 'schism',
         });
       }
-      // Optional live PREDICT pm-AMM mirror on funded burner
+      // Optional live PREDICT pm-AMM mirror on well-funded burner
       maybeMirrorPredictSwap('ALPHA', 1.5, 'PREDICT PM-AMM');
       commitUi();
     },
@@ -1756,20 +3052,27 @@ export function useSchismEngine(): UseSchismEngineReturn {
       if (eng.state.phase !== 'LIVE') return;
       const s = eng.state;
       if (s.alpha.freeMargin < 2 && s.omega.freeMargin < 2 && !s.alpha.userPos && !s.omega.userPos) {
-        const amt = Math.min(params.autoSplitAmount ?? 100, s.wallet.simUsdcBalance);
+        const amt = Math.min(params.autoSplitAmount ?? 100, s.wallet.activeUsdcBalance);
         if (amt >= 5) await splitReality(amt);
       }
-      openPositionInternal('ALPHA', params.alphaSide, params.alphaLeverage, params.alphaMargin, true);
+      const liveDevnetActive = Boolean(
+        eng.walletSigner &&
+          eng.state.wallet.isDevnetReady &&
+          (eng.roundEpoch || eng.roundEpochPromise || isSchismEpochActive(eng.discoveredEpoch))
+      );
+      openPositionInternal('ALPHA', params.alphaSide, params.alphaLeverage, params.alphaMargin, !liveDevnetActive);
       openPositionInternal('OMEGA', params.omegaSide, params.omegaLeverage, params.omegaMargin, true);
-      addReceipt({
-        id: makeId('tx'),
-        label: 'CUSTOM DUAL PERPS',
-        detail: `α ${params.alphaLeverage}× ${params.alphaSide} · ω ${params.omegaLeverage}× ${params.omegaSide}`,
-        mode: 'sim',
-        status: 'sim',
-        timestamp: Date.now(),
-        program: 'schism',
-      });
+      if (!liveDevnetActive) {
+        addReceipt({
+          id: makeId('tx'),
+          label: 'CUSTOM DUAL PERPS',
+          detail: `α ${params.alphaLeverage}× ${params.alphaSide} · ω ${params.omegaLeverage}× ${params.omegaSide}`,
+          mode: 'sim',
+          status: 'sim',
+          timestamp: Date.now(),
+          program: 'schism',
+        });
+      }
       commitUi();
     },
     [addReceipt, commitUi, openPositionInternal, splitReality]
@@ -1936,8 +3239,8 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const toSym = toWorld === 'ALPHA' ? 'α' : 'ω';
 
       const signer = eng.walletSigner;
-      const epoch = eng.discoveredEpoch;
-      if (signer && isSchismEpochActive(epoch) && eng.state.wallet.isDevnetReady) {
+      const roundPlan = ensureRoundOnChainEpoch({ allowCreate: false });
+      if (signer && roundPlan.willRunOnChain) {
         const txId = makeId('tx');
         addReceipt({
           id: txId,
@@ -1952,6 +3255,11 @@ export function useSchismEngine(): UseSchismEngineReturn {
         });
         const simPriceOpt = eng.state.feedMode === 'TURBO_SIM' ? eng.state.oracle.sol : undefined;
         enqueueSchismTx(async () => {
+          const epoch = await roundPlan.promise;
+          if (!isSchismEpochActive(epoch)) {
+            updateReceipt(txId, { mode: 'sim', status: 'sim' });
+            return;
+          }
           const res = await sendTeleportMarginTx({
             connection: getDevnetConnection(),
             wallet: signer,
@@ -1990,7 +3298,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
 
       maybeMirrorPredictSwap(toWorld, totalAmountIn, 'PREDICT SWAP');
     },
-    [addReceipt, enqueueSchismTx, maybeMirrorPredictSwap, updateReceipt]
+    [addReceipt, enqueueSchismTx, ensureRoundOnChainEpoch, maybeMirrorPredictSwap, updateReceipt]
   );
 
   const siphonOnce = useCallback(
@@ -2083,13 +3391,14 @@ export function useSchismEngine(): UseSchismEngineReturn {
   // ============================================================================
 
   const runDemoClimax = useCallback(async () => {
+    const prevPhase = engineRef.current!.state.phase;
     initFreshEpoch({
-      incrementEpoch: false,
+      incrementEpoch: prevPhase === 'SETTLED',
       feedMode: 'TURBO_SIM',
       scenarioId: 'BETA_SQUEEZE',
       gateKind: 'BTC_STRIKE',
       demoActive: true,
-      creditPayout: false,
+      creditPayout: prevPhase === 'SETTLED',
     });
     await splitReality(100);
     await applyPreset('BETA_RIDER', 100);
@@ -2119,8 +3428,26 @@ export function useSchismEngine(): UseSchismEngineReturn {
     const eng = engineRef.current!;
     const summary = eng.state.collapseSummary;
     const signer = eng.walletSigner;
-    const epoch = eng.discoveredEpoch;
-    if (summary && !eng.simClaimed && signer && epoch && epoch.resolved && eng.state.wallet.isDevnetReady) {
+    const activeRoundEpoch =
+      eng.roundEpochNumber === eng.state.epochNumber ? eng.roundEpoch : null;
+    const epoch = activeRoundEpoch ?? eng.discoveredEpoch;
+    const alreadyClaimedOnChain =
+      eng.roundSettlement.epochNumber === eng.state.epochNumber &&
+      Boolean(eng.roundSettlement.claimSig);
+    const stillSettlingOnChain =
+      eng.roundSettlement.epochNumber === eng.state.epochNumber &&
+      eng.roundSettlement.status === 'settling';
+
+    if (
+      summary &&
+      !eng.simClaimed &&
+      !alreadyClaimedOnChain &&
+      !stillSettlingOnChain &&
+      signer &&
+      epoch &&
+      epoch.resolved &&
+      eng.state.wallet.isDevnetReady
+    ) {
       const txId = makeId('tx');
       addReceipt({
         id: txId,
@@ -2153,6 +3480,104 @@ export function useSchismEngine(): UseSchismEngineReturn {
     initFreshEpoch({ incrementEpoch: true, creditPayout: true });
   }, [addReceipt, initFreshEpoch, refreshBalances, updateReceipt]);
 
+  const applyWalletSwitch = useCallback(
+    (kind: WalletState['kind'], pk: string) => {
+      const eng = engineRef.current!;
+      const prev = eng.state;
+      const changed = prev.wallet.publicKey !== pk;
+      if (changed) {
+        eng.roundEpoch = null;
+        eng.roundEpochPromise = null;
+        eng.roundHasOnChainTrader = false;
+        eng.roundSettlement = { epochNumber: prev.epochNumber, status: 'idle' };
+      }
+      const nextSimBal = loadPersistedSimBalance(pk);
+      const nextReceipts = changed ? loadPersistedDevnetReceipts(pk) : prev.txReceipts;
+      const confirmedCount = nextReceipts.filter(
+        (r) => r.mode === 'devnet' && r.status === 'confirmed'
+      ).length;
+
+      let nextAlpha = prev.alpha;
+      let nextOmega = prev.omega;
+      let nextUserSplit = prev.userEpochSplitUsdc;
+      if (changed && prev.feedMode === 'LIVE' && prev.phase === 'LIVE') {
+        nextUserSplit = syncLedgerForUserClaims(
+          eng.ledger,
+          prev.alpha,
+          prev.omega,
+          0,
+          null,
+          0,
+          null
+        );
+        nextAlpha = recomputeWorldDerived(
+          { ...prev.alpha, freeMargin: 0, userPos: null },
+          prev.oracle.solStart,
+          prev.oracle.sol,
+          prev.rift.pOmega
+        );
+        nextOmega = recomputeWorldDerived(
+          { ...prev.omega, freeMargin: 0, userPos: null },
+          prev.oracle.solStart,
+          prev.oracle.sol,
+          prev.rift.pAlpha
+        );
+        eng.rehydratedFromChain = false;
+      }
+
+      const nextWallet: WalletState = {
+        ...prev.wallet,
+        kind,
+        connected: true,
+        publicKey: pk,
+        shortAddress: shortenAddress(pk),
+        solBalance: changed ? 0 : prev.wallet.solBalance,
+        mUsdcBalance: changed ? 0 : prev.wallet.mUsdcBalance,
+        isDevnetReady: changed ? false : prev.wallet.isDevnetReady,
+        simUsdcBalance: nextSimBal,
+        activeUsdcBalance: changed
+          ? nextSimBal
+          : computeActiveUsdcBalance(prev.feedMode, {
+              ...prev.wallet,
+              simUsdcBalance: nextSimBal,
+            }),
+        faucetStatus: changed ? 'idle' : prev.wallet.faucetStatus,
+        faucetMessage: changed ? undefined : prev.wallet.faucetMessage,
+      };
+
+      const correlation = computeCorrelationMetrics(nextAlpha, nextOmega);
+      const solvency = computeSolvencyProof({
+        totalSplitUsdc: eng.ledger.totalSplitUsdc,
+        userSplitUsdc: nextUserSplit,
+        npcSplitUsdc: eng.ledger.npcSplitUsdc,
+        extAlpha: eng.ledger.extAlpha,
+        extOmega: eng.ledger.extOmega,
+        alpha: nextAlpha,
+        omega: nextOmega,
+        rift: prev.rift,
+      });
+
+      eng.state = {
+        ...prev,
+        userEpochSplitUsdc: nextUserSplit,
+        alpha: nextAlpha,
+        omega: nextOmega,
+        correlation,
+        solvency,
+        txReceipts: nextReceipts,
+        activeToasts: changed ? [] : prev.activeToasts,
+        lastPresetUsed: changed ? null : prev.lastPresetUsed,
+        wallet: nextWallet,
+        onChain: {
+          ...prev.onChain,
+          confirmedDevnetTxCount: confirmedCount,
+        },
+      };
+      commitUi();
+    },
+    [commitUi]
+  );
+
   const connectBrowserWallet = useCallback(
     async (provider: 'phantom' | 'solflare') => {
       const eng = engineRef.current!;
@@ -2160,20 +3585,11 @@ export function useSchismEngine(): UseSchismEngineReturn {
         const signer = await connectInjectedWallet(provider);
         eng.walletSigner = signer;
         const pk = signer.publicKey.toBase58();
-        eng.state = {
-          ...eng.state,
-          wallet: {
-            ...eng.state.wallet,
-            kind: provider,
-            connected: true,
-            publicKey: pk,
-            shortAddress: shortenAddress(pk),
-            faucetStatus: 'idle',
-            faucetMessage: undefined,
-          },
-        };
-        commitUi();
-        await refreshBalances();
+        applyWalletSwitch(provider, pk);
+        await Promise.all([
+          refreshBalances(),
+          rehydrateOnChainTraderState({ force: true }),
+        ]);
       } catch (err) {
         eng.state = {
           ...eng.state,
@@ -2185,7 +3601,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
         commitUi();
       }
     },
-    [commitUi, refreshBalances]
+    [applyWalletSwitch, commitUi, refreshBalances, rehydrateOnChainTraderState]
   );
 
   const switchToBurner = useCallback(async () => {
@@ -2195,19 +3611,12 @@ export function useSchismEngine(): UseSchismEngineReturn {
     }
     eng.walletSigner = eng.burnerSigner;
     const pk = eng.burnerSigner.publicKey.toBase58();
-    eng.state = {
-      ...eng.state,
-      wallet: {
-        ...eng.state.wallet,
-        kind: 'burner',
-        connected: true,
-        publicKey: pk,
-        shortAddress: shortenAddress(pk),
-      },
-    };
-    commitUi();
-    await refreshBalances();
-  }, [commitUi, refreshBalances]);
+    applyWalletSwitch('burner', pk);
+    await Promise.all([
+      refreshBalances(),
+      rehydrateOnChainTraderState({ force: true }),
+    ]);
+  }, [applyWalletSwitch, refreshBalances, rehydrateOnChainTraderState]);
 
   // ============================================================================
   // Lifecycle Effects: Burner Boot, PREDICT Read, Live Pyth/Jupiter Feed & Simulation Loop
@@ -2220,16 +3629,25 @@ export function useSchismEngine(): UseSchismEngineReturn {
     eng.burnerSigner = signer;
     eng.walletSigner = signer;
     const pk = kp.publicKey.toBase58();
+    const restoredSimBal = loadPersistedSimBalance(pk);
+    const restoredReceipts = loadPersistedDevnetReceipts(pk);
 
     eng.state = {
       ...eng.state,
+      txReceipts: restoredReceipts,
       wallet: {
         ...eng.state.wallet,
         kind: 'burner',
         connected: true,
         publicKey: pk,
         shortAddress: shortenAddress(pk),
+        simUsdcBalance: restoredSimBal,
+        activeUsdcBalance: restoredSimBal,
         availableWallets: detectBrowserWallets(),
+      },
+      onChain: {
+        ...eng.state.onChain,
+        confirmedDevnetTxCount: restoredReceipts.length,
       },
     };
     commitUi();
@@ -2239,14 +3657,21 @@ export function useSchismEngine(): UseSchismEngineReturn {
     // 1. Check real balances & auto-drip once if empty
     void fetchDevnetBalances(conn, kp.publicKey).then(({ sol, mUsdc, latencyMs }) => {
       const cur = engineRef.current;
-      if (!cur) return;
+      if (!cur || cur.walletSigner?.publicKey.toBase58() !== pk) return;
+      const isDevnetReady = sol >= DEVNET_MIN_SOL_GAS;
       cur.state = {
         ...cur.state,
         wallet: {
           ...cur.state.wallet,
           solBalance: sol,
           mUsdcBalance: mUsdc,
-          isDevnetReady: sol >= 0.002,
+          isDevnetReady,
+          activeUsdcBalance: computeActiveUsdcBalance(cur.state.feedMode, {
+            isDevnetReady,
+            solBalance: sol,
+            mUsdcBalance: mUsdc,
+            simUsdcBalance: cur.state.wallet.simUsdcBalance,
+          }),
           lastBalanceSyncMs: Date.now(),
         },
         onChain: {
@@ -2265,7 +3690,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
     // 2. Fetch live PREDICT Spark pm-AMM Devnet markets (GV1FM...)
     void refreshPredictMarkets();
 
-    // 3. Probe deployed SCHISM Anchor program epoch PDA (if configured)
+    // 3. Probe deployed SCHISM Anchor program epoch PDA & rehydrate active persisted user epoch OR Judging Epoch #1
     void probeSchismEpoch(conn).then(({ deployed, epochPda, epoch }) => {
       const cur = engineRef.current;
       if (!cur) return;
@@ -2275,10 +3700,13 @@ export function useSchismEngine(): UseSchismEngineReturn {
         onChain: {
           ...cur.state.onChain,
           schismDeployed: deployed,
-          epochPda,
+          epochPda: cur.state.onChain.isUserOwnedEpoch ? cur.state.onChain.epochPda : epochPda,
         },
       };
       commitUi();
+      if (cur.state.feedMode === 'LIVE') {
+        void rehydrateOnChainTraderState({ force: false });
+      }
     });
 
     // Re-check injected browser wallets briefly after hydration (some extensions inject async)
@@ -2298,7 +3726,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
     return () => {
       clearTimeout(walletDetectTimer);
     };
-  }, [commitUi, refreshPredictMarkets, requestFaucetDrip]);
+  }, [commitUi, refreshPredictMarkets, rehydrateOnChainTraderState, requestFaucetDrip]);
 
   // Tier 1 & Tier 2 Live Oracle Subscription (Pyth Devnet PriceUpdateV2 + Jupiter v3)
   useEffect(() => {
@@ -2349,15 +3777,13 @@ export function useSchismEngine(): UseSchismEngineReturn {
           upd.latencyMs != null ? { ...s.onChain, rpcLatencyMs: upd.latencyMs } : s.onChain;
 
         // First real live price tick (or first authoritative Pyth BTC tick) re-anchors LIVE mode cleanly
-        // around ~52%/48% if the user hasn't opened any positions yet
-        if (
-          (wasSeed || firstPythAuthoritative) &&
-          s.feedMode === 'LIVE' &&
-          !s.alpha.userPos &&
-          !s.omega.userPos &&
-          s.userEpochSplitUsdc === 0
-        ) {
-          const strike = roundStrike(nextBtc);
+        // around ~52%/48% if the user hasn't made a new local trade yet (preserving rehydrated PDA state!).
+        const canReanchor =
+          (!s.alpha.userPos && !s.omega.userPos && s.userEpochSplitUsdc === 0) ||
+          eng.rehydratedFromChain;
+        if ((wasSeed || firstPythAuthoritative) && s.feedMode === 'LIVE' && canReanchor) {
+          const strike =
+            s.onChain.isUserOwnedEpoch && s.strikePrice > 10 ? s.strikePrice : roundStrike(nextBtc);
           eng.simAnchor = { btc: nextBtc, sol: nextSol, eth: nextEth };
           nextOracle.btc = nextBtc;
           nextOracle.sol = nextSol;
@@ -2379,9 +3805,42 @@ export function useSchismEngine(): UseSchismEngineReturn {
           freshRift.predictMarketLabel = s.rift.predictMarketLabel;
           freshRift.predictSynced = s.rift.predictSynced;
 
-          const nextAlpha = buildInitialWorld('ALPHA', s.gateKind, strike, nextSol, freshRift.pOmega);
-          const nextOmega = buildInitialWorld('OMEGA', s.gateKind, strike, nextSol, freshRift.pAlpha);
-          eng.ledger = createInitialLedger(nextAlpha, nextOmega, freshRift);
+          const baseAlpha = buildInitialWorld('ALPHA', s.gateKind, strike, nextSol, freshRift.pOmega);
+          const baseOmega = buildInitialWorld('OMEGA', s.gateKind, strike, nextSol, freshRift.pAlpha);
+          eng.ledger = createInitialLedger(baseAlpha, baseOmega, freshRift);
+
+          const carriedAlphaPos =
+            eng.rehydratedFromChain && s.alpha.userPos
+              ? markPerpPosition(s.alpha.userPos, nextSol, 0, 0, freshRift.pOmega)
+              : null;
+          const carriedOmegaPos =
+            eng.rehydratedFromChain && s.omega.userPos
+              ? markPerpPosition(s.omega.userPos, nextSol, 0, 0, freshRift.pAlpha)
+              : null;
+          const carriedAlphaFree = eng.rehydratedFromChain ? s.alpha.freeMargin : 0;
+          const carriedOmegaFree = eng.rehydratedFromChain ? s.omega.freeMargin : 0;
+          if (eng.rehydratedFromChain) {
+            syncLedgerForUserClaims(
+              eng.ledger,
+              baseAlpha,
+              baseOmega,
+              carriedAlphaFree,
+              carriedAlphaPos,
+              carriedOmegaFree,
+              carriedOmegaPos
+            );
+          }
+
+          const nextAlpha: WorldState = {
+            ...baseAlpha,
+            freeMargin: carriedAlphaFree,
+            userPos: carriedAlphaPos,
+          };
+          const nextOmega: WorldState = {
+            ...baseOmega,
+            freeMargin: carriedOmegaFree,
+            userPos: carriedOmegaPos,
+          };
 
           eng.state = {
             ...s,
@@ -2536,8 +3995,11 @@ export function useSchismEngine(): UseSchismEngineReturn {
         let userPos = world.userPos;
 
         if (userPos && !userPos.liquidated) {
-          userPos = markPerpPosition(userPos, sol, world.fundingRateApr, dtSec, otherProb);
-          if (isPositionBreached(userPos.side, sol, userPos.liqPrice)) {
+          const hasLiveMark = s.feedMode === 'TURBO_SIM' || s.oracle.liveAnchor.source !== 'seed';
+          if (hasLiveMark) {
+            userPos = markPerpPosition(userPos, sol, world.fundingRateApr, dtSec, otherProb);
+          }
+          if (hasLiveMark && isPositionBreached(userPos.side, sol, userPos.liqPrice)) {
             const liq = computeLiquidationSettlement(userPos);
             houseVault += liq.houseAbsorb;
             // Conservation: keeper fee paid to external keeper stays in world circulating supply
@@ -2823,6 +4285,10 @@ export function useSchismEngine(): UseSchismEngineReturn {
         const eng = engineRef.current!;
         if (eng.state.feedMode === mode && eng.state.phase === 'LIVE') return;
         initFreshEpoch({ feedMode: mode, incrementEpoch: false });
+        if (mode === 'LIVE') {
+          void refreshBalances();
+          void rehydrateOnChainTraderState({ force: true });
+        }
       },
       setEventGate: (gate: EventGateKind) => {
         const eng = engineRef.current!;
@@ -2844,19 +4310,27 @@ export function useSchismEngine(): UseSchismEngineReturn {
         });
       },
       resetEpoch: () => {
+        clearPersistedActiveEpoch(engineRef.current!.state.wallet.publicKey);
         initFreshEpoch({ incrementEpoch: false, creditPayout: false });
       },
       claimAndNextEpoch,
       dismissCollapseModal: () => {
         const eng = engineRef.current!;
         if (eng.state.collapseSummary && !eng.simClaimed) {
-          const nextBal = +(eng.state.wallet.simUsdcBalance + eng.state.collapseSummary.totalPayoutUsdc).toFixed(2);
           eng.simClaimed = true;
-          eng.state = {
-            ...eng.state,
-            wallet: { ...eng.state.wallet, simUsdcBalance: nextBal, activeUsdcBalance: nextBal },
-            collapseSummary: null,
-          };
+          if (!isLiveOnChainBalanceActive(eng.state.feedMode, eng.state.wallet)) {
+            const nextBal = +(
+              eng.state.wallet.simUsdcBalance + eng.state.collapseSummary.totalPayoutUsdc
+            ).toFixed(2);
+            savePersistedSimBalance(eng.state.wallet.publicKey, nextBal);
+            eng.state = {
+              ...eng.state,
+              wallet: { ...eng.state.wallet, simUsdcBalance: nextBal, activeUsdcBalance: nextBal },
+              collapseSummary: null,
+            };
+          } else {
+            eng.state = { ...eng.state, collapseSummary: null };
+          }
         } else {
           eng.state = { ...eng.state, collapseSummary: null };
         }
@@ -2901,6 +4375,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       openPosition,
       refreshBalances,
       refreshPredictMarkets,
+      rehydrateOnChainTraderState,
       requestFaucetDrip,
       runDemoClimax,
       siphonOnce,

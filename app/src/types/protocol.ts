@@ -240,6 +240,7 @@ export interface KillfeedEvent {
 
 export type TxActionKind =
   | 'faucet'
+  | 'init_epoch'
   | 'split'
   | 'merge'
   | 'open_perp'
@@ -259,6 +260,8 @@ export interface TxReceipt {
   solscanUrl?: string;
   timestamp: number;
   epochNumber?: number;
+  /** True for Devnet receipts restored from localStorage from a prior browser session */
+  fromPriorSession?: boolean;
   actionKind?: TxActionKind;
   world?: WorldId;
   program?: 'schism' | 'predict_pm_amm' | 'faucet';
@@ -379,8 +382,18 @@ export interface CollapseSummary {
   finalFundingSpreadApr: number;
   finalImpliedCorr: number;
   mode: TxMode;
+  /** True while collapse_epoch + claim_payout are confirming live on Solana Devnet */
+  settlingOnChain?: boolean;
+  /** Concise failure note if an attempted Devnet settlement failed */
+  settlementError?: string;
+  /** On-chain EpochState PDA settled for this round (when user-owned) */
+  epochPda?: string;
   settlementTxSig?: string;
   solscanUrl?: string;
+  claimTxSig?: string;
+  claimSolscanUrl?: string;
+  /** Verified on-chain SPL mUSDC payout redeemed by claim_payout */
+  onChainPayoutUsdc?: number;
   timestamp: number;
 }
 
@@ -427,6 +440,8 @@ export interface OnChainStatus {
   schismProgramId: string | null;
   schismDeployed: boolean;
   epochPda: string | null;
+  /** True when `epochPda` is a user-owned round PDA (`authority === connected wallet`) */
+  isUserOwnedEpoch?: boolean;
   predictProgramId: string;
   mUsdcMint: string;
   activePredictMarket: PredictMarketSummary | null;
