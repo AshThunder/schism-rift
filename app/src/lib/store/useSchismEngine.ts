@@ -136,6 +136,7 @@ const MAX_RECEIPTS = 50;
 const MAX_PERSISTED_DEVNET_TXS = 25;
 const MAX_TOASTS = 2;
 const SIM_BAL_STORAGE_PREFIX = 'schism:sim_bal:';
+const LIVE_BAL_STORAGE_PREFIX = 'schism:live_bal:';
 const TX_LOG_STORAGE_PREFIX = 'schism:txlog:';
 const ACTIVE_EPOCH_STORAGE_PREFIX = 'schism:active_epoch:';
 const DEVNET_MIN_SOL_GAS = 0.002;
@@ -221,20 +222,53 @@ function computeUserEpochSeedPlan(
 }
 
 function isLiveOnChainBalanceActive(
-  feedMode: FeedMode,
   wallet: Pick<WalletState, 'isDevnetReady' | 'solBalance'>
 ): boolean {
-  return feedMode === 'LIVE' && (wallet.isDevnetReady || wallet.solBalance >= DEVNET_MIN_SOL_GAS);
+  return wallet.isDevnetReady || wallet.solBalance >= DEVNET_MIN_SOL_GAS;
 }
 
 function computeActiveUsdcBalance(
-  feedMode: FeedMode,
   wallet: Pick<WalletState, 'isDevnetReady' | 'solBalance' | 'mUsdcBalance' | 'simUsdcBalance'>
 ): number {
-  const raw = isLiveOnChainBalanceActive(feedMode, wallet)
+  const raw = isLiveOnChainBalanceActive(wallet)
     ? wallet.mUsdcBalance
     : wallet.simUsdcBalance;
   return Math.max(0, +(Number.isFinite(raw) ? raw : 0).toFixed(2));
+}
+
+function loadPersistedLiveBalance(pubkey: string | null): { sol: number; mUsdc: number } | null {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(`${LIVE_BAL_STORAGE_PREFIX}${pubkey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { sol?: unknown; mUsdc?: unknown };
+    if (
+      typeof parsed?.sol === 'number' &&
+      Number.isFinite(parsed.sol) &&
+      parsed.sol >= 0 &&
+      typeof parsed?.mUsdc === 'number' &&
+      Number.isFinite(parsed.mUsdc) &&
+      parsed.mUsdc >= 0
+    ) {
+      return { sol: parsed.sol, mUsdc: +parsed.mUsdc.toFixed(2) };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedLiveBalance(pubkey: string | null, sol: number, mUsdc: number): void {
+  if (!pubkey || typeof window === 'undefined' || !window.localStorage) return;
+  if (!Number.isFinite(sol) || sol < 0 || !Number.isFinite(mUsdc) || mUsdc < 0) return;
+  try {
+    window.localStorage.setItem(
+      `${LIVE_BAL_STORAGE_PREFIX}${pubkey}`,
+      JSON.stringify({ sol, mUsdc: +mUsdc.toFixed(2) })
+    );
+  } catch {
+    // ignore storage quota / private mode
+  }
 }
 
 function loadPersistedSimBalance(pubkey: string | null): number {
@@ -1208,12 +1242,13 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const cur = engineRef.current;
       if (!cur || cur.walletSigner?.publicKey.toBase58() !== targetPk) return;
       const isDevnetReady = sol >= DEVNET_MIN_SOL_GAS;
+      savePersistedLiveBalance(targetPk, sol, mUsdc);
       const nextWallet: WalletState = {
         ...cur.state.wallet,
         solBalance: sol,
         mUsdcBalance: mUsdc,
         isDevnetReady,
-        activeUsdcBalance: computeActiveUsdcBalance(cur.state.feedMode, {
+        activeUsdcBalance: computeActiveUsdcBalance({
           isDevnetReady,
           solBalance: sol,
           mUsdcBalance: mUsdc,
@@ -1509,7 +1544,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
         solBalance: optimisticSol,
         mUsdcBalance: optimisticMUsdc,
         isDevnetReady: optimisticReady,
-        activeUsdcBalance: computeActiveUsdcBalance(eng.state.feedMode, {
+        activeUsdcBalance: computeActiveUsdcBalance({
           isDevnetReady: optimisticReady,
           solBalance: optimisticSol,
           mUsdcBalance: optimisticMUsdc,
@@ -1964,6 +1999,31 @@ export function useSchismEngine(): UseSchismEngineReturn {
             });
 
             const curFinal = engineRef.current;
+            if (curFinal && curFinal.walletSigner?.publicKey.toBase58() === pk && postBal) {
+              const nextSol = postBal.sol > 0 ? postBal.sol : curFinal.state.wallet.solBalance;
+              const isDevnetReady = nextSol >= DEVNET_MIN_SOL_GAS || curFinal.state.wallet.isDevnetReady;
+              savePersistedLiveBalance(pk, nextSol, postBal.mUsdc);
+              curFinal.state = {
+                ...curFinal.state,
+                wallet: {
+                  ...curFinal.state.wallet,
+                  solBalance: nextSol,
+                  mUsdcBalance: postBal.mUsdc,
+                  isDevnetReady,
+                  activeUsdcBalance: computeActiveUsdcBalance({
+                    isDevnetReady,
+                    solBalance: nextSol,
+                    mUsdcBalance: postBal.mUsdc,
+                    simUsdcBalance: curFinal.state.wallet.simUsdcBalance,
+                  }),
+                  lastBalanceSyncMs: Date.now(),
+                },
+                onChain: {
+                  ...curFinal.state.onChain,
+                  rpcLatencyMs: postBal.latencyMs,
+                },
+              };
+            }
             if (curFinal && curFinal.roundSettlement.epochNumber === params.epochNumber) {
               curFinal.simClaimed = true;
               curFinal.roundSettlement = {
@@ -2364,7 +2424,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       eng.demoAutoRescueDone = false;
       eng.userDeadWorldLiqMargin = 0;
 
-      const prevUsedLiveBalance = isLiveOnChainBalanceActive(prev.feedMode, prev.wallet);
+      const prevUsedLiveBalance = isLiveOnChainBalanceActive(prev.wallet);
       let nextSimBalance = prev.wallet.simUsdcBalance;
       if (!prevUsedLiveBalance) {
         if (opts.creditPayout && prev.collapseSummary && !eng.simClaimed) {
@@ -2419,7 +2479,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const nextWallet: WalletState = {
         ...prev.wallet,
         simUsdcBalance: nextSimBalance,
-        activeUsdcBalance: computeActiveUsdcBalance(feedMode, {
+        activeUsdcBalance: computeActiveUsdcBalance({
           isDevnetReady: prev.wallet.isDevnetReady,
           solBalance: prev.wallet.solBalance,
           mUsdcBalance: prev.wallet.mUsdcBalance,
@@ -2467,9 +2527,9 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const eng = engineRef.current!;
       const s = eng.state;
       if (s.phase !== 'LIVE') return;
-      const useLiveBal = isLiveOnChainBalanceActive(s.feedMode, s.wallet);
+      const useLiveBal = isLiveOnChainBalanceActive(s.wallet);
       const prevMUsdc = s.wallet.mUsdcBalance;
-      const spendable = computeActiveUsdcBalance(s.feedMode, s.wallet);
+      const spendable = computeActiveUsdcBalance(s.wallet);
       const amount = Math.min(Math.max(0, +amountUsdcRaw.toFixed(2)), spendable);
       if (amount < 1) return;
 
@@ -2563,6 +2623,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
               solscanUrl: solscanTxUrl(res.signature),
             });
             void refreshBalances();
+            setTimeout(() => void refreshBalances(), 1500);
           } else {
             updateReceipt(txId, {
               mode: 'sim',
@@ -2573,6 +2634,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           }
         });
       } else {
+        if (useLiveBal) void refreshBalances();
         addReceipt(
           {
             id: makeId('tx'),
@@ -2612,7 +2674,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const amount = +(amountUsdcRaw == null ? maxMerge : Math.min(amountUsdcRaw, maxMerge)).toFixed(2);
       if (amount < 0.5) return;
 
-      const useLiveBal = isLiveOnChainBalanceActive(s.feedMode, s.wallet);
+      const useLiveBal = isLiveOnChainBalanceActive(s.wallet);
       const nextSimBal = useLiveBal
         ? s.wallet.simUsdcBalance
         : +(s.wallet.simUsdcBalance + amount).toFixed(2);
@@ -2685,6 +2747,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
               solscanUrl: solscanTxUrl(res.signature),
             });
             void refreshBalances();
+            setTimeout(() => void refreshBalances(), 1500);
           } else {
             updateReceipt(txId, {
               mode: 'sim',
@@ -2695,6 +2758,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           }
         });
       } else {
+        if (useLiveBal) void refreshBalances();
         addReceipt({
           id: makeId('tx'),
           label: 'MERGE SPLIT',
@@ -3473,6 +3537,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           solscanUrl: solscanTxUrl(res.signature),
         });
         void refreshBalances();
+        setTimeout(() => void refreshBalances(), 1500);
       } else {
         updateReceipt(txId, { mode: 'sim', status: 'sim' });
       }
@@ -3525,22 +3590,27 @@ export function useSchismEngine(): UseSchismEngineReturn {
         eng.rehydratedFromChain = false;
       }
 
+      const cachedLive = changed ? loadPersistedLiveBalance(pk) : null;
+      const nextSol = changed ? (cachedLive?.sol ?? 0) : prev.wallet.solBalance;
+      const nextMUsdc = changed ? (cachedLive?.mUsdc ?? 0) : prev.wallet.mUsdcBalance;
+      const nextReady = changed ? nextSol >= DEVNET_MIN_SOL_GAS : prev.wallet.isDevnetReady;
+
       const nextWallet: WalletState = {
         ...prev.wallet,
         kind,
         connected: true,
         publicKey: pk,
         shortAddress: shortenAddress(pk),
-        solBalance: changed ? 0 : prev.wallet.solBalance,
-        mUsdcBalance: changed ? 0 : prev.wallet.mUsdcBalance,
-        isDevnetReady: changed ? false : prev.wallet.isDevnetReady,
+        solBalance: nextSol,
+        mUsdcBalance: nextMUsdc,
+        isDevnetReady: nextReady,
         simUsdcBalance: nextSimBal,
-        activeUsdcBalance: changed
-          ? nextSimBal
-          : computeActiveUsdcBalance(prev.feedMode, {
-              ...prev.wallet,
-              simUsdcBalance: nextSimBal,
-            }),
+        activeUsdcBalance: computeActiveUsdcBalance({
+          isDevnetReady: nextReady,
+          solBalance: nextSol,
+          mUsdcBalance: nextMUsdc,
+          simUsdcBalance: nextSimBal,
+        }),
         faucetStatus: changed ? 'idle' : prev.wallet.faucetStatus,
         faucetMessage: changed ? undefined : prev.wallet.faucetMessage,
       };
@@ -3630,7 +3700,11 @@ export function useSchismEngine(): UseSchismEngineReturn {
     eng.walletSigner = signer;
     const pk = kp.publicKey.toBase58();
     const restoredSimBal = loadPersistedSimBalance(pk);
+    const restoredLiveBal = loadPersistedLiveBalance(pk);
     const restoredReceipts = loadPersistedDevnetReceipts(pk);
+    const bootSol = restoredLiveBal?.sol ?? 0;
+    const bootMUsdc = restoredLiveBal?.mUsdc ?? 0;
+    const bootReady = bootSol >= DEVNET_MIN_SOL_GAS;
 
     eng.state = {
       ...eng.state,
@@ -3641,8 +3715,16 @@ export function useSchismEngine(): UseSchismEngineReturn {
         connected: true,
         publicKey: pk,
         shortAddress: shortenAddress(pk),
+        solBalance: bootSol,
+        mUsdcBalance: bootMUsdc,
+        isDevnetReady: bootReady,
         simUsdcBalance: restoredSimBal,
-        activeUsdcBalance: restoredSimBal,
+        activeUsdcBalance: computeActiveUsdcBalance({
+          isDevnetReady: bootReady,
+          solBalance: bootSol,
+          mUsdcBalance: bootMUsdc,
+          simUsdcBalance: restoredSimBal,
+        }),
         availableWallets: detectBrowserWallets(),
       },
       onChain: {
@@ -3659,6 +3741,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
       const cur = engineRef.current;
       if (!cur || cur.walletSigner?.publicKey.toBase58() !== pk) return;
       const isDevnetReady = sol >= DEVNET_MIN_SOL_GAS;
+      savePersistedLiveBalance(pk, sol, mUsdc);
       cur.state = {
         ...cur.state,
         wallet: {
@@ -3666,7 +3749,7 @@ export function useSchismEngine(): UseSchismEngineReturn {
           solBalance: sol,
           mUsdcBalance: mUsdc,
           isDevnetReady,
-          activeUsdcBalance: computeActiveUsdcBalance(cur.state.feedMode, {
+          activeUsdcBalance: computeActiveUsdcBalance({
             isDevnetReady,
             solBalance: sol,
             mUsdcBalance: mUsdc,
@@ -4285,8 +4368,8 @@ export function useSchismEngine(): UseSchismEngineReturn {
         const eng = engineRef.current!;
         if (eng.state.feedMode === mode && eng.state.phase === 'LIVE') return;
         initFreshEpoch({ feedMode: mode, incrementEpoch: false });
+        void refreshBalances();
         if (mode === 'LIVE') {
-          void refreshBalances();
           void rehydrateOnChainTraderState({ force: true });
         }
       },
@@ -4317,8 +4400,8 @@ export function useSchismEngine(): UseSchismEngineReturn {
       dismissCollapseModal: () => {
         const eng = engineRef.current!;
         if (eng.state.collapseSummary && !eng.simClaimed) {
-          eng.simClaimed = true;
-          if (!isLiveOnChainBalanceActive(eng.state.feedMode, eng.state.wallet)) {
+          if (!isLiveOnChainBalanceActive(eng.state.wallet)) {
+            eng.simClaimed = true;
             const nextBal = +(
               eng.state.wallet.simUsdcBalance + eng.state.collapseSummary.totalPayoutUsdc
             ).toFixed(2);

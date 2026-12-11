@@ -155,8 +155,7 @@ export function TopBar({
         ? 'SOLFLARE'
         : 'DEVNET BURNER';
 
-  const liveOnChainActive =
-    feedMode === 'LIVE' && (wallet.isDevnetReady || wallet.solBalance >= 0.002);
+  const liveOnChainActive = wallet.isDevnetReady || wallet.solBalance >= 0.002;
   const balanceUnit = liveOnChainActive ? 'mUSDC' : 'USDC';
   const hasCents = Math.abs(wallet.activeUsdcBalance - Math.round(wallet.activeUsdcBalance)) >= 0.005;
 
@@ -722,7 +721,7 @@ export function TopBar({
                 <div
                   title={
                     liveOnChainActive
-                      ? 'Persisted local demo balance used when switching to TURBO 10× simulation or zero-SOL fallback.'
+                      ? 'Persisted local demo balance used only in zero-SOL offline fallback (both LIVE ORACLE and TURBO 10× execute on real SPL mUSDC when funded).'
                       : 'Local cockpit credit used for instant 60fps splits. When funded with Devnet SOL + SPL mUSDC, actions also broadcast live on-chain Anchor transactions.'
                   }
                   className="flex items-center justify-between px-3 py-2 mb-3 rounded-[7px] bg-white/[0.04] border border-white/[0.09] font-mono text-[12px]"
